@@ -6,7 +6,7 @@
 
 [![Flutter Version](https://img.shields.io/badge/Flutter-3.9.2+-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart Version](https://img.shields.io/badge/Dart-3.0+-0175C2?logo=dart&logoColor=white)](https://dart.dev)
-[![App Version](https://img.shields.io/badge/Version-1.0.2%2B8-143427)](pubspec.yaml)
+[![App Version](https://img.shields.io/badge/Version-1.0.4%2B11-143427)](pubspec.yaml)
 [![License](https://img.shields.io/badge/License-Proprietary-C5A45D)](#)
 [![Tests](https://img.shields.io/badge/Tests-56%20Passed-success)](test/)
 
@@ -224,8 +224,8 @@ flutter pub get
 # 3. تشغيل التطبيق في بيئة التطوير
 flutter run
 
-# 4. بناء نسخة الإنتاج (Release APK)
-flutter build apk --release
+# 4. بناء حزمة الإنتاج لـ Google Play
+flutter build appbundle --release
 ```
 
 ---
