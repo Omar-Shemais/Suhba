@@ -5,6 +5,7 @@ import '../constants/supabase_constants.dart';
 /// Wrapper for Supabase client to handle initialization and access
 class SupabaseClientWrapper {
   static SupabaseClient? _client;
+  static Future<void>? _initFuture;
 
   /// Get the Supabase client instance
   /// Throws an exception if not initialized
@@ -20,9 +21,13 @@ class SupabaseClientWrapper {
   /// Check if Supabase is initialized
   static bool get isInitialized => _client != null;
 
-  /// Initialize Supabase
-  /// Should be called once at app startup in main.dart
-  static Future<void> init() async {
+  /// Initialize Supabase (idempotent & safe to call concurrently)
+  static Future<void> init() {
+    if (_client != null) return Future.value();
+    return _initFuture ??= _performInit();
+  }
+
+  static Future<void> _performInit() async {
     try {
       debugPrint('🔵 [Supabase] Initializing...');
 
@@ -38,6 +43,7 @@ class SupabaseClientWrapper {
       debugPrint('🔗 [Supabase] URL: ${SupabaseConstants.projectUrl}');
     } catch (e) {
       debugPrint('❌ [Supabase] Initialization failed: $e');
+      _initFuture = null;
       rethrow;
     }
   }

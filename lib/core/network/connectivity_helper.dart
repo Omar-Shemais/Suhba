@@ -17,6 +17,18 @@ class ConnectivityHelper {
     _updateConnectionStatus(result);
   }
 
+  /// فحص سريع للاتصال الحالي دون الانتظار طويلاً.
+  Future<bool> checkConnected({Duration timeout = const Duration(milliseconds: 350)}) async {
+    try {
+      final result = await _connectivity.checkConnectivity().timeout(timeout);
+      _updateConnectionStatus(result);
+      return _isConnected;
+    } catch (_) {
+      // عند تعذر الفحص نكمل المحاولة حتى لا نمنع التطبيق من العمل.
+      return true;
+    }
+  }
+
   void startListening(Function(bool) onConnectionChange) {
     _subscription = _connectivity.onConnectivityChanged.listen((result) {
       _updateConnectionStatus(result);

@@ -21,11 +21,22 @@ abstract class UserFirestoreDataSource {
 }
 
 class UserFirestoreDataSourceImpl implements UserFirestoreDataSource {
-  final FirebaseFirestore _firestore;
+  final FirebaseFirestore? _providedFirestore;
   static const String _usersCollection = 'users';
 
   UserFirestoreDataSourceImpl({FirebaseFirestore? firestore})
-    : _firestore = firestore ?? FirebaseFirestore.instance;
+    : _providedFirestore = firestore;
+
+  /// تهيئة كسولة حتى لا تفشل تهيئة الحسابات عند غياب الإنترنت/تأخر Firebase.
+  FirebaseFirestore get _firestore {
+    final provided = _providedFirestore;
+    if (provided != null) return provided;
+    try {
+      return FirebaseFirestore.instance;
+    } catch (e) {
+      throw ServerFailure('خدمة البيانات غير متاحة حالياً: $e');
+    }
+  }
 
   @override
   Future<void> saveUserData(UserModel user) async {

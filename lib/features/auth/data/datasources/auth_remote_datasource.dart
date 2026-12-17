@@ -54,14 +54,28 @@ abstract class AuthRemoteDataSource {
 }
 
 class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
-  final FirebaseAuth _firebaseAuth;
+  final FirebaseAuth? _providedFirebaseAuth;
   final GoogleSignIn _googleSignIn;
 
   AuthRemoteDataSourceImpl({
     FirebaseAuth? firebaseAuth,
     GoogleSignIn? googleSignIn,
-  }) : _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance,
+  }) : _providedFirebaseAuth = firebaseAuth,
        _googleSignIn = googleSignIn ?? GoogleSignIn();
+
+  /// لا نلمس FirebaseAuth.instance إلا عند الحاجة الفعلية حتى لا يتعطل
+  /// تشغيل التطبيق إذا لم تكتمل تهيئة Firebase بعد أو عند انقطاع الإنترنت.
+  FirebaseAuth get _firebaseAuth {
+    final provided = _providedFirebaseAuth;
+    if (provided != null) return provided;
+    try {
+      return FirebaseAuth.instance;
+    } catch (_) {
+      throw const AuthFailure(
+        'خدمة الحساب غير متاحة حالياً. حاول مرة أخرى بعد قليل.',
+      );
+    }
+  }
 
   @override
   Future<UserModel> signInWithEmail({
@@ -409,18 +423,35 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
 
   @override
   UserModel? getCurrentUser() {
-    final user = _firebaseAuth.currentUser;
-    return user != null ? UserModel.fromFirebaseUser(user) : null;
+    try {
+      final user = _firebaseAuth.currentUser;
+      return user != null ? UserModel.fromFirebaseUser(user) : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
-  bool get isAuthenticated => _firebaseAuth.currentUser != null;
+  bool get isAuthenticated {
+    try {
+      return _firebaseAuth.currentUser != null;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
-  Stream<UserModel?> get authStateChanges {
-    return _firebaseAuth.authStateChanges().map((user) {
-      return user != null ? UserModel.fromFirebaseUser(user) : null;
-    });
+  Stream<UserModel?> get authStateChanges async* {
+    FirebaseAuth auth;
+    try {
+      auth = _firebaseAuth;
+    } catch (_) {
+      yield null;
+      return;
+    }
+    await for (final user in auth.authStateChanges()) {
+      yield user != null ? UserModel.fromFirebaseUser(user) : null;
+    }
   }
 
   Failure _handleFirebaseAuthException(FirebaseAuthException e) {

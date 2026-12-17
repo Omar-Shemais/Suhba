@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -31,6 +32,76 @@ class NotificationSettingsManager {
   static const int idDailyKhatmah = 106;
 
   // ================== Getters ==================
+  static const prayerIds = {
+    'fajr': 1,
+    'dhuhr': 2,
+    'asr': 3,
+    'maghrib': 4,
+    'isha': 5,
+  };
+  static int get prayerScheduleDays =>
+      defaultTargetPlatform == TargetPlatform.android ? 30 : 10;
+
+  static int prayerNotificationId(int prayerId, int daySlot) =>
+      20000 + daySlot * 10 + prayerId;
+
+  static int prayerDaySlot(DateTime date) {
+    final utcDate = DateTime.utc(date.year, date.month, date.day);
+    return (utcDate.millisecondsSinceEpoch ~/ Duration.millisecondsPerDay) %
+        prayerScheduleDays;
+  }
+
+  static Future<void> cancelPrayerNotifications(String prayerKey) async {
+    final id = prayerIds[prayerKey];
+    if (id == null) return;
+    final notifications = FlutterLocalNotificationsPlugin();
+    await notifications.cancel(id);
+    await notifications.cancel(id + 10);
+    for (var day = 0; day < prayerScheduleDays; day++) {
+      await notifications.cancel(prayerNotificationId(id, day));
+    }
+  }
+
+  static Future<bool> shouldSchedulePrayer(String prayer) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!(prefs.getBool(_keyMaster) ?? true)) return false;
+    if (prayer == 'fajr') return prefs.getBool(_keyFajrSpecific) ?? true;
+    if (!(prefs.getBool(_keyPrayersMaster) ?? true)) return false;
+    switch (prayer) {
+      case 'dhuhr':
+        return prefs.getBool(_keyDhuhr) ?? true;
+      case 'asr':
+        return prefs.getBool(_keyAsr) ?? true;
+      case 'maghrib':
+        return prefs.getBool(_keyMaghrib) ?? true;
+      case 'isha':
+        return prefs.getBool(_keyIsha) ?? true;
+      default:
+        return true;
+    }
+  }
+
+  /// بصمة سريعة لإعدادات التنبيهات تُستخدم لمعرفة هل تغيّرت الجدولة أم لا
+  /// بدلاً من إعادة جدولة عشرات الإشعارات في كل فتح للتطبيق.
+  static Future<String> schedulingPreferencesSignature() async {
+    final prefs = await SharedPreferences.getInstance();
+    return [
+      prefs.getBool(_keyMaster) ?? true,
+      prefs.getBool(_keyPrayersMaster) ?? true,
+      prefs.getBool(_keyFajrSpecific) ?? true,
+      prefs.getBool(_keyDhuhr) ?? true,
+      prefs.getBool(_keyAsr) ?? true,
+      prefs.getBool(_keyMaghrib) ?? true,
+      prefs.getBool(_keyIsha) ?? true,
+      prefs.getBool(_keyMondayThursday) ?? true,
+      prefs.getBool(_keyWhiteDays) ?? true,
+      prefs.getBool(_keyMajorFasting) ?? true,
+      prefs.getBool(_keyFridayKahf) ?? true,
+      prefs.getBool(_keyFridayHourResponse) ?? true,
+      prefs.getBool(_keyKhatmahReminder) ?? true,
+    ].join(',');
+  }
+
   static Future<bool> isMasterEnabled() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_keyMaster) ?? true;
@@ -149,11 +220,17 @@ class NotificationSettingsManager {
   static Future<void> setPrayerMasterEnabled(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyPrayersMaster, value);
+    if (!value) {
+      for (final prayer in prayerIds.keys.where((key) => key != 'fajr')) {
+        await cancelPrayerNotifications(prayer);
+      }
+    }
   }
 
   static Future<void> setFajrSpecificEnabled(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyFajrSpecific, value);
+    if (!value) await cancelPrayerNotifications('fajr');
   }
 
   static Future<void> setPrayerIndividualEnabled(
@@ -178,6 +255,7 @@ class NotificationSettingsManager {
         await prefs.setBool(_keyIsha, value);
         break;
     }
+    if (!value) await cancelPrayerNotifications(prayerKey);
   }
 
   static Future<void> setMondayThursdayFastingEnabled(bool value) async {
@@ -280,7 +358,10 @@ class NotificationSettingsManager {
     );
 
     const iosDetails = DarwinNotificationDetails();
-    const details = NotificationDetails(android: androidDetails, iOS: iosDetails);
+    const details = NotificationDetails(
+      android: androidDetails,
+      iOS: iosDetails,
+    );
 
     // 1. تذكير صيام الإثنين (يوم الأحد 8:30 م - Sunday is weekday 7 in DateTime)
     final sundayNight = _nextInstanceOfWeekday(DateTime.sunday, 20, 30);
@@ -320,7 +401,10 @@ class NotificationSettingsManager {
     );
 
     const iosDetails = DarwinNotificationDetails();
-    const details = NotificationDetails(android: androidDetails, iOS: iosDetails);
+    const details = NotificationDetails(
+      android: androidDetails,
+      iOS: iosDetails,
+    );
 
     final fridayMorning = _nextInstanceOfWeekday(DateTime.friday, 8, 0);
     await notif.zonedSchedule(
@@ -347,7 +431,10 @@ class NotificationSettingsManager {
     );
 
     const iosDetails = DarwinNotificationDetails();
-    const details = NotificationDetails(android: androidDetails, iOS: iosDetails);
+    const details = NotificationDetails(
+      android: androidDetails,
+      iOS: iosDetails,
+    );
 
     final fridayAfternoon = _nextInstanceOfWeekday(DateTime.friday, 16, 0);
     await notif.zonedSchedule(
@@ -374,10 +461,20 @@ class NotificationSettingsManager {
     );
 
     const iosDetails = DarwinNotificationDetails();
-    const details = NotificationDetails(android: androidDetails, iOS: iosDetails);
+    const details = NotificationDetails(
+      android: androidDetails,
+      iOS: iosDetails,
+    );
 
     final now = tz.TZDateTime.now(tz.local);
-    var scheduled = tz.TZDateTime(tz.local, now.year, now.month, now.day, 17, 0);
+    var scheduled = tz.TZDateTime(
+      tz.local,
+      now.year,
+      now.month,
+      now.day,
+      17,
+      0,
+    );
     if (scheduled.isBefore(now)) {
       scheduled = scheduled.add(const Duration(days: 1));
     }
@@ -393,9 +490,20 @@ class NotificationSettingsManager {
     );
   }
 
-  static tz.TZDateTime _nextInstanceOfWeekday(int targetWeekday, int hour, int minute) {
+  static tz.TZDateTime _nextInstanceOfWeekday(
+    int targetWeekday,
+    int hour,
+    int minute,
+  ) {
     final now = tz.TZDateTime.now(tz.local);
-    var scheduled = tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
+    var scheduled = tz.TZDateTime(
+      tz.local,
+      now.year,
+      now.month,
+      now.day,
+      hour,
+      minute,
+    );
 
     while (scheduled.weekday != targetWeekday || scheduled.isBefore(now)) {
       scheduled = scheduled.add(const Duration(days: 1));

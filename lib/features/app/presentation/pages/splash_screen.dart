@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:islamic_app/core/constants/assets.dart';
 import 'package:islamic_app/core/routes/app_routes.dart';
 import '../widgets/golden_particles_painter.dart';
@@ -21,32 +23,17 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen>
-    with TickerProviderStateMixin {
-  // Coordinated Motion Controllers
+    with SingleTickerProviderStateMixin {
   late AnimationController _entranceController;
-  late AnimationController _pulseController;
-  late AnimationController _particlesController;
-  late AnimationController _indicatorController;
-
-  // Background animation
   late Animation<double> _bgFadeAnimation;
-
-  // Medallion animations
   late Animation<double> _medallionFadeAnimation;
   late Animation<double> _medallionScaleAnimation;
-  late Animation<double> _pulseAnimation;
-
-  // Tagline & Verse animations
   late Animation<double> _taglineFadeAnimation;
   late Animation<Offset> _taglineSlideAnimation;
   late Animation<double> _verseFadeAnimation;
   late Animation<Offset> _verseSlideAnimation;
 
-  // Loading indicator animation
-  late Animation<double> _indicatorFadeAnimation;
-  late Animation<double> _indicatorRotation;
-
-  // 16 procedurally seeded golden particles floating gently in the atmosphere
+  // ذرات ثابتة خفيفة تُرسم مرة واحدة دون أي مؤقتات أو إعادة رسم مستمرة.
   static const List<GoldenParticle> _particles = [
     GoldenParticle(x: 0.12, y: 0.82, size: 2.2, speed: 0.40, maxOpacity: 0.50, swayPhase: 0.4, swaySpeed: 1.2),
     GoldenParticle(x: 0.22, y: 0.68, size: 1.6, speed: 0.32, maxOpacity: 0.42, swayPhase: 1.8, swaySpeed: 1.5),
@@ -69,123 +56,119 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   void initState() {
     super.initState();
-
-    // Enable edge-to-edge system UI
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
-    // 1. Entrance timeline controller (1800ms)
+    // أنيميشن دخول واحد سريع (850ms) بدون حلقات لا نهائية تستهلك المعالج.
     _entranceController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1800),
+      duration: const Duration(milliseconds: 850),
     );
-
-    // 2. Medallion golden breathing aura (2400ms looping)
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2400),
-    )..repeat(reverse: true);
-
-    // 3. Floating particles controller (4000ms looping)
-    _particlesController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 4000),
-    )..repeat();
-
-    // 4. Dual-color loading indicator rotation (1600ms looping)
-    _indicatorController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1600),
-    )..repeat();
-
     _initAnimations();
-
     _entranceController.forward();
 
     if (widget.shouldNavigate) {
       _navigateToNextScreen();
     }
+
+    // تهيئة صور وأيقونات الرئيسية في الكاش أثناء شاشة البداية حتى لا يتسبب
+    // فك ترميزها/تحليل SVG في تقطيع أول إطار للرئيسية.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(_precacheHomeAssets());
+      }
+    });
+  }
+
+  Future<void> _precacheHomeAssets() async {
+    if (!mounted) return;
+    final context = this.context;
+    final imageProviders = <ImageProvider>[
+      ResizeImage(AssetImage(AssetsData.headerMosqueBg), width: 900),
+      ResizeImage(AssetImage(AssetsData.quran3dBook), width: 360),
+      ResizeImage(AssetImage(AssetsData.logo), width: 192),
+      ResizeImage(AssetImage(AssetsData.logoDark), width: 192),
+    ];
+    final svgAssets = <String>[
+      AssetsData.quranIcon,
+      AssetsData.hadithIcon,
+      AssetsData.qiblaIcon,
+      AssetsData.mosqurLocationIcon,
+      AssetsData.tasbihIcon,
+    ];
+
+    Future<void> precacheOneImage(ImageProvider provider) async {
+      try {
+        await precacheImage(provider, context);
+      } catch (_) {
+        // تجاهل أي خطأ في تهيئة الصور غير الحرجة.
+      }
+    }
+
+    Future<void> precacheOneSvg(String asset) async {
+      try {
+        await SvgAssetLoader(asset).loadBytes(context);
+      } catch (_) {
+        // تجاهل أي خطأ في تهيئة الأيقونات غير الحرجة.
+      }
+    }
+
+    await Future.wait<void>([
+      for (final provider in imageProviders) precacheOneImage(provider),
+      for (final asset in svgAssets) precacheOneSvg(asset),
+    ]);
   }
 
   void _initAnimations() {
-    // Background fade (0.0 .. 0.40)
     _bgFadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _entranceController,
-        curve: const Interval(0.0, 0.40, curve: Curves.easeOut),
+        curve: const Interval(0.0, 0.45, curve: Curves.easeOut),
       ),
     );
 
-    // Medallion entrance: scale 0.85 -> 1.0 with subtle overshoot
     _medallionFadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _entranceController,
-        curve: const Interval(0.12, 0.55, curve: Curves.easeOut),
+        curve: const Interval(0.08, 0.55, curve: Curves.easeOut),
       ),
     );
 
-    _medallionScaleAnimation = Tween<double>(begin: 0.85, end: 1.0).animate(
+    _medallionScaleAnimation = Tween<double>(begin: 0.9, end: 1.0).animate(
       CurvedAnimation(
         parent: _entranceController,
-        curve: const Interval(0.12, 0.65, curve: Curves.easeOutBack),
+        curve: const Interval(0.08, 0.7, curve: Curves.easeOutBack),
       ),
     );
 
-    // Continuous breathing aura pulse
-    _pulseAnimation = Tween<double>(begin: 0.85, end: 1.15).animate(
-      CurvedAnimation(
-        parent: _pulseController,
-        curve: Curves.easeInOutSine,
-      ),
-    );
-
-    // Tagline (0.45 .. 0.75)
     _taglineFadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _entranceController,
-        curve: const Interval(0.45, 0.75, curve: Curves.easeIn),
+        curve: const Interval(0.35, 0.75, curve: Curves.easeOut),
       ),
     );
-
     _taglineSlideAnimation = Tween<Offset>(
-      begin: const Offset(0.0, 0.25),
+      begin: const Offset(0.0, 0.18),
       end: Offset.zero,
     ).animate(
       CurvedAnimation(
         parent: _entranceController,
-        curve: const Interval(0.45, 0.75, curve: Curves.easeOutCubic),
+        curve: const Interval(0.35, 0.75, curve: Curves.easeOutCubic),
       ),
     );
 
-    // Verse Card (0.60 .. 0.90)
     _verseFadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _entranceController,
-        curve: const Interval(0.60, 0.90, curve: Curves.easeIn),
+        curve: const Interval(0.5, 0.95, curve: Curves.easeOut),
       ),
     );
-
     _verseSlideAnimation = Tween<Offset>(
-      begin: const Offset(0.0, 0.20),
+      begin: const Offset(0.0, 0.15),
       end: Offset.zero,
     ).animate(
       CurvedAnimation(
         parent: _entranceController,
-        curve: const Interval(0.60, 0.90, curve: Curves.easeOutCubic),
-      ),
-    );
-
-    // Loading Indicator (0.75 .. 1.0)
-    _indicatorFadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(
-        parent: _entranceController,
-        curve: const Interval(0.75, 1.0, curve: Curves.easeIn),
-      ),
-    );
-
-    _indicatorRotation = Tween<double>(begin: 0.0, end: 2 * math.pi).animate(
-      CurvedAnimation(
-        parent: _indicatorController,
-        curve: Curves.linear,
+        curve: const Interval(0.5, 0.95, curve: Curves.easeOutCubic),
       ),
     );
   }
@@ -193,22 +176,20 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   void dispose() {
     _entranceController.dispose();
-    _pulseController.dispose();
-    _particlesController.dispose();
-    _indicatorController.dispose();
     super.dispose();
   }
 
   Future<void> _navigateToNextScreen() async {
-    // Respect accessibility reduced-motion preference
-    final disableAnimations =
-        WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations;
+    final disableAnimations = WidgetsBinding
+        .instance
+        .platformDispatcher
+        .accessibilityFeatures
+        .disableAnimations;
     final waitDuration = disableAnimations
-        ? const Duration(milliseconds: 500)
-        : const Duration(milliseconds: 3000);
+        ? const Duration(milliseconds: 250)
+        : const Duration(milliseconds: 850);
 
     await Future.delayed(waitDuration);
-
     if (!mounted) return;
 
     widget.onAnimationComplete?.call();
@@ -216,17 +197,14 @@ class _SplashScreenState extends State<SplashScreen>
     try {
       context.go(AppRoutes.home);
     } catch (e) {
-      debugPrint("ℹ️ [SplashScreen] Navigation skipped: $e");
+      debugPrint('ℹ️ [SplashScreen] Navigation skipped: $e');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    // Strict Islamic Palette Tokens - Splash screen consistently uses the light ivory aesthetic
     const ivoryBg = Color(0xFFFAF5ED);
-    const bgColor = ivoryBg;
 
-    // System bars styling: transparent with contrast enforcement disabled for true edge-to-edge
     SystemChrome.setSystemUIOverlayStyle(
       const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
@@ -240,189 +218,155 @@ class _SplashScreenState extends State<SplashScreen>
     );
 
     return Scaffold(
-      backgroundColor: bgColor,
+      backgroundColor: ivoryBg,
       resizeToAvoidBottomInset: false,
       extendBody: true,
       extendBodyBehindAppBar: true,
       body: Semantics(
         label: 'صحبة - رفيقك في رحلتك الروحية - واذكر ربك في نفسك تضرعا وخيفة',
-        child: SizedBox.expand(
-          child: FittedBox(
-            fit: BoxFit.fill,
-            alignment: Alignment.center,
-            child: SizedBox(
-              width: 1080,
-              height: 2284,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                        // 1. خلفية المساجد والكثبان الرملية والضباب والشروق وأغصان الزيتون (المكون الأصلي الصافي)
-                        AnimatedBuilder(
-                          animation: _bgFadeAnimation,
-                          builder: (context, child) {
-                            return Opacity(
-                              opacity: _bgFadeAnimation.value,
-                              child: Image.asset(
-                                AssetsData.splashBgClean,
-                                width: 1080,
-                                height: 2284,
-                                fit: BoxFit.fill,
-                              ),
-                            );
-                          },
-                        ),
-
-
-                        // 3. ذرات النور والبركة الذهبية العائمة برفق في الأجواء
-                        Positioned.fill(
-                          child: AnimatedBuilder(
-                            animation: _particlesController,
-                            builder: (context, child) {
-                              return CustomPaint(
-                                painter: GoldenParticlesPainter(
-                                  progress: _particlesController.value,
-                                  goldColor: const Color(0xFFC5A45D),
-                                  particles: _particles,
-                                ),
-                              );
-                            },
+        child: RepaintBoundary(
+          child: SizedBox.expand(
+            child: FittedBox(
+              fit: BoxFit.fill,
+              alignment: Alignment.center,
+              child: SizedBox(
+                width: 1080,
+                height: 2284,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    AnimatedBuilder(
+                      animation: _bgFadeAnimation,
+                      builder: (context, child) {
+                        return Opacity(
+                          opacity: _bgFadeAnimation.value,
+                          child: Image.asset(
+                            AssetsData.splashBgClean,
+                            width: 1080,
+                            height: 2284,
+                            fit: BoxFit.fill,
                           ),
-                        ),
-
-                        // 4. هالة ذهبية نورانية تتنفس بنعومة حول الميدالية الدائرية المركزية
-                        // مركز الميدالية هندسياً: x = 540, y = 1093.5
-                        Positioned(
-                          left: 540 - 350,
-                          top: 1093.5 - 350,
-                          width: 700,
-                          height: 700,
-                          child: AnimatedBuilder(
-                            animation: _pulseAnimation,
-                            builder: (context, child) {
-                              return CustomPaint(
-                                painter: _MedallionAuraPainter(
-                                  intensity: _pulseAnimation.value,
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-
-                        // 5. مكون الميدالية الذهبية الوحيد والأصلي مع الشعار (The Single Medallion Component)
-                        // يدخل بأنيميشن تكبير فخم 0.85 -> 1.0 وظهور ناعم
-                        Positioned(
-                          left: 540 - (660 / 2),
-                          top: 1093.5 - (661 / 2),
-                          width: 660,
-                          height: 661,
-                          child: AnimatedBuilder(
-                            animation: _entranceController,
-                            builder: (context, child) {
-                              return Transform.scale(
-                                scale: _medallionScaleAnimation.value,
-                                child: Opacity(
-                                  opacity: _medallionFadeAnimation.value,
-                                  child: Hero(
-                                    tag: 'app_logo',
-                                    child: Image.asset(
-                                      AssetsData.splashMedallion,
-                                      width: 660,
-                                      height: 661,
-                                      fit: BoxFit.contain,
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-
-                        // 6. مكون شعار التطبيق النصي "رفيقك في رحلتك الروحية" والزهرة الفاصلة
-                        Positioned(
-                          left: 540 - (484 / 2),
-                          top: 1470,
-                          width: 484,
-                          height: 140,
-                          child: AnimatedBuilder(
-                            animation: _entranceController,
-                            builder: (context, child) {
-                              return SlideTransition(
-                                position: _taglineSlideAnimation,
-                                child: Opacity(
-                                  opacity: _taglineFadeAnimation.value,
-                                  child: Image.asset(
-                                    AssetsData.splashTagline,
-                                    width: 484,
-                                    height: 140,
-                                    fit: BoxFit.contain,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-
-                        // 7. مكون بطاقة الآية القرآنية الكريمة سورة الأعراف 205
-                        Positioned(
-                          left: 540 - (907 / 2),
-                          top: 1730,
-                          width: 907,
-                          height: 247,
-                          child: AnimatedBuilder(
-                            animation: _entranceController,
-                            builder: (context, child) {
-                              return SlideTransition(
-                                position: _verseSlideAnimation,
-                                child: Opacity(
-                                  opacity: _verseFadeAnimation.value,
-                                  child: Image.asset(
-                                    AssetsData.splashVerseCard,
-                                    width: 907,
-                                    height: 247,
-                                    fit: BoxFit.contain,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-
-                        // 8. مؤشر التحميل الدائري الثنائي الألوان يدور بسلاسة في موضعه الدقيق
-                        Positioned(
-                          left: 540 - 36,
-                          top: 2063 - 36,
-                          width: 72,
-                          height: 72,
-                          child: AnimatedBuilder(
-                            animation: _entranceController,
-                            builder: (context, child) {
-                              return Opacity(
-                                opacity: _indicatorFadeAnimation.value,
-                                child: AnimatedBuilder(
-                                  animation: _indicatorRotation,
-                                  builder: (context, child) {
-                                    return CustomPaint(
-                                      painter: _DualColorRingPainter(
-                                        rotation: _indicatorRotation.value,
-                                      ),
-                                    );
-                                  },
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ],
+                        );
+                      },
                     ),
-                  ),
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: GoldenParticlesPainter(
+                          progress: 0.32,
+                          goldColor: const Color(0xFFC5A45D),
+                          particles: _particles,
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 540 - 350,
+                      top: 1093.5 - 350,
+                      width: 700,
+                      height: 700,
+                      child: CustomPaint(
+                        painter: _MedallionAuraPainter(intensity: 1.0),
+                      ),
+                    ),
+                    Positioned(
+                      left: 540 - (660 / 2),
+                      top: 1093.5 - (661 / 2),
+                      width: 660,
+                      height: 661,
+                      child: AnimatedBuilder(
+                        animation: _entranceController,
+                        builder: (context, child) {
+                          return Transform.scale(
+                            scale: _medallionScaleAnimation.value,
+                            child: Opacity(
+                              opacity: _medallionFadeAnimation.value,
+                              child: Hero(
+                                tag: 'app_logo',
+                                child: Image.asset(
+                                  AssetsData.splashMedallion,
+                                  width: 660,
+                                  height: 661,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    Positioned(
+                      left: 540 - (484 / 2),
+                      top: 1470,
+                      width: 484,
+                      height: 140,
+                      child: AnimatedBuilder(
+                        animation: _entranceController,
+                        builder: (context, child) {
+                          return SlideTransition(
+                            position: _taglineSlideAnimation,
+                            child: Opacity(
+                              opacity: _taglineFadeAnimation.value,
+                              child: Image.asset(
+                                AssetsData.splashTagline,
+                                width: 484,
+                                height: 140,
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    Positioned(
+                      left: 540 - (907 / 2),
+                      top: 1730,
+                      width: 907,
+                      height: 247,
+                      child: AnimatedBuilder(
+                        animation: _entranceController,
+                        builder: (context, child) {
+                          return SlideTransition(
+                            position: _verseSlideAnimation,
+                            child: Opacity(
+                              opacity: _verseFadeAnimation.value,
+                              child: Image.asset(
+                                AssetsData.splashVerseCard,
+                                width: 907,
+                                height: 247,
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    Positioned(
+                      left: 540 - 36,
+                      top: 2063 - 36,
+                      width: 72,
+                      height: 72,
+                      child: AnimatedBuilder(
+                        animation: _entranceController,
+                        builder: (context, child) {
+                          return Opacity(
+                            opacity: _verseFadeAnimation.value,
+                            child: CustomPaint(
+                              painter: _DualColorRingPainter(rotation: 0),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          );
+          ),
+        ),
+      ),
+    );
   }
 }
 
-/// هالة نورانية ذهبية تتنفس برقة حول الميدالية الدائرية المركزية
 class _MedallionAuraPainter extends CustomPainter {
   final double intensity;
 
@@ -452,7 +396,6 @@ class _MedallionAuraPainter extends CustomPainter {
   }
 }
 
-/// مؤشر دائري ثنائي الألوان (أخضر غابي + ذهب عتيق) يدور بسلاسة متناغمة
 class _DualColorRingPainter extends CustomPainter {
   final double rotation;
 
@@ -476,9 +419,7 @@ class _DualColorRingPainter extends CustomPainter {
       ..strokeWidth = 6.0
       ..strokeCap = StrokeCap.round;
 
-    // نصف القوس بالأخضر الغابي العميق
     canvas.drawArc(rect, rotation, math.pi * 0.90, false, greenPaint);
-    // النصف الآخر بالذهب العتيق
     canvas.drawArc(rect, rotation + math.pi, math.pi * 0.90, false, goldPaint);
   }
 

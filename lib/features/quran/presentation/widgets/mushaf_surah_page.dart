@@ -1,6 +1,5 @@
 // ignore_for_file: deprecated_member_use, use_build_context_synchronously
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -444,9 +443,23 @@ class MushafSurahPage extends StatelessWidget {
                                                             verse.id,
                                                           );
 
-                                                      return TextSpan(
-                                                        text:
-                                                            '${_cleanVerseText(surah.id, verse.id, verse.text)} ',
+                                                      return buildNumberedAyahSpan(
+                                                        text: _cleanVerseText(
+                                                          surah.id,
+                                                          verse.id,
+                                                          verse.text,
+                                                        ),
+                                                        ayahNumber: verse.id,
+                                                        isDark: isDark,
+                                                        isPlaying:
+                                                            isPlayingThis,
+                                                        isLastRead:
+                                                            isLastReadThis,
+                                                        onTap: () =>
+                                                            _showAyahOptions(
+                                                              context,
+                                                              verse,
+                                                            ),
                                                         style: TextStyle(
                                                           fontFamily: 'Amiri',
                                                           fontSize:
@@ -458,20 +471,20 @@ class MushafSurahPage extends StatelessWidget {
                                                               FontWeight.bold,
                                                           color: isPlayingThis
                                                               ? (isDark
-                                                                  ? const Color(
-                                                                      0xFF2E7D5E,
-                                                                    )
-                                                                  : const Color(
-                                                                      0xFF143427,
-                                                                    ))
+                                                                    ? const Color(
+                                                                        0xFF2E7D5E,
+                                                                      )
+                                                                    : const Color(
+                                                                        0xFF143427,
+                                                                      ))
                                                               : (isLastReadThis
                                                                     ? (isDark
-                                                                        ? const Color(
-                                                                            0xFF2E7D5E,
-                                                                          )
-                                                                        : const Color(
-                                                                            0xFF143427,
-                                                                          ))
+                                                                          ? const Color(
+                                                                              0xFF2E7D5E,
+                                                                            )
+                                                                          : const Color(
+                                                                              0xFF143427,
+                                                                            ))
                                                                     : (isDark
                                                                           ? const Color(
                                                                               0xFFFAF6EE,
@@ -479,79 +492,45 @@ class MushafSurahPage extends StatelessWidget {
                                                                           : const Color(
                                                                               0xFF1B140E,
                                                                             ))),
-                                                           backgroundColor:
+                                                          backgroundColor:
                                                               isPlayingThis
                                                               ? (isDark
-                                                                  ? const Color(
-                                                                      0xFF2E7D5E,
-                                                                    ).withValues(
-                                                                      alpha: 0.25,
-                                                                    )
-                                                                  : const Color(
-                                                                      0xFF143427,
-                                                                    ).withValues(
-                                                                      alpha: 0.18,
-                                                                    ))
+                                                                    ? const Color(
+                                                                        0xFF2E7D5E,
+                                                                      ).withValues(
+                                                                        alpha:
+                                                                            0.25,
+                                                                      )
+                                                                    : const Color(
+                                                                        0xFF143427,
+                                                                      ).withValues(
+                                                                        alpha:
+                                                                            0.18,
+                                                                      ))
                                                               : (isLastReadThis
                                                                     ? (isDark
-                                                                        ? const Color(
-                                                                            0xFF2E7D5E,
-                                                                          ).withValues(
-                                                                            alpha: 0.20,
-                                                                          )
-                                                                        : const Color(
-                                                                            0xFFC79E53,
-                                                                          ).withValues(
-                                                                            alpha:
-                                                                                0.14,
-                                                                          ))
+                                                                          ? const Color(
+                                                                              0xFF2E7D5E,
+                                                                            ).withValues(
+                                                                              alpha: 0.20,
+                                                                            )
+                                                                          : const Color(
+                                                                              0xFFC79E53,
+                                                                            ).withValues(
+                                                                              alpha: 0.14,
+                                                                            ))
                                                                     : Colors
                                                                           .transparent),
                                                         ),
-                                                        recognizer:
-                                                            TapGestureRecognizer()
-                                                              ..onTap = () =>
-                                                                  _showAyahOptions(
-                                                                    context,
-                                                                    verse,
-                                                                  ),
                                                       );
                                                     }(),
-                                                    WidgetSpan(
-                                                      alignment:
-                                                          PlaceholderAlignment
-                                                              .middle,
-                                                      child: GestureDetector(
-                                                        onTap: () =>
-                                                            _showAyahOptions(
-                                                              context,
-                                                              verse,
-                                                            ),
-                                                        child: AyahMedallion(
-                                                          ayahNumber: verse.id,
-                                                          fontSize:
-                                                              dynamicFontSize,
-                                                          isDark: isDark,
-                                                          isPlaying:
-                                                              currentPlayingAyah ==
-                                                              verse.id,
-                                                          isLastRead:
-                                                              LastReadManager.isAyahLastRead(
-                                                                surah.id,
-                                                                verse.id,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    const TextSpan(text: ' '),
                                                   ],
                                                 ],
                                               ),
                                               textAlign: TextAlign.justify,
                                             ),
                                           ),
-
-                                          ],
+                                        ],
                                       ),
                                     ),
                                   ),

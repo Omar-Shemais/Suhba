@@ -3,7 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:islamic_app/core/constants/app_text_styles.dart';
 import 'package:islamic_app/core/theme/app_scroll_behavior.dart';
-import 'package:islamic_app/core/widgets/smooth_entrance_widget.dart';
+import '../../data/models/prayer_times_model.dart';
 import '../cubit/prayer_cubit.dart';
 import '../widgets/home_header_widget.dart';
 import '../widgets/home_loading_shimmer.dart';
@@ -78,65 +78,71 @@ class MainHomeViewBody extends StatelessWidget {
             return const SizedBox.shrink();
           }
 
-          final nextPrayer = loadedData.nextPrayer ?? loadedData.prayers.first;
-          final timeRemaining = context
-              .read<PrayerCubit>()
-              .getTimeRemaining(nextPrayer.time);
+          final data = loadedData;
+          final nextPrayer = data.nextPrayer ?? data.prayers.first;
+          final prayers = data.prayers;
 
-          return SingleChildScrollView(
+          // نستخدم CustomScrollView مع قائمة Sliver كسولة لبناء العناصر عند
+          // الحاجة فقط، وكل بطاقة داخل RepaintBoundary حتى يبقى التمرير خفيفاً.
+          return CustomScrollView(
             physics: const ClampTopScrollPhysics(
               parent: SmoothBouncingScrollPhysics(
                 parent: AlwaysScrollableScrollPhysics(),
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // 1. الهيدر الفني العلوي مع الترحيب واسم صُحبة وزر الإشعارات
-                const SmoothEntranceWidget(
-                  delay: Duration.zero,
-                  child: HomeHeaderWidget(),
+            slivers: [
+              SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    switch (index) {
+                      case 0:
+                        // 1. الهيدر الفني العلوي مع الترحيب واسم صُحبة وزر الإشعارات
+                        return const RepaintBoundary(child: HomeHeaderWidget());
+                      case 1:
+                        return SizedBox(height: 12.h);
+                      case 2:
+                        // 2. بطاقة متابعة قراءة القرآن الكريم
+                        return const RepaintBoundary(
+                          child: HomeQuranReadingCard(),
+                        );
+                      case 3:
+                        return SizedBox(height: 14.h);
+                      case 4:
+                        // 3. بطاقة الزاد السريع والأذكار التفاعلية الذكية
+                        return const RepaintBoundary(
+                          child: HomeQuickDhikrCard(),
+                        );
+                      case 5:
+                        return SizedBox(height: 14.h);
+                      case 6:
+                        // 4. بطاقة الصلاة القادمة والعداد التنازلي مع شريط المواقيت
+                        return RepaintBoundary(
+                          child: HomePrayerCard(
+                            nextPrayer: nextPrayer,
+                            timeRemaining:
+                                PrayerTimesModel.formatTimeRemaining(
+                                  nextPrayer.time,
+                                ),
+                            prayers: prayers,
+                            liveCountdown: true,
+                          ),
+                        );
+                      case 7:
+                        return SizedBox(height: 14.h);
+                      case 8:
+                        // 5. شبكة الخدمات السريعة
+                        return const RepaintBoundary(
+                          child: HomeQuickActionsGrid(),
+                        );
+                      default:
+                        return SizedBox(height: 24.h);
+                    }
+                  },
+                  addRepaintBoundaries: false,
+                  childCount: 10,
                 ),
-
-                SizedBox(height: 12.h),
-
-                // 2. بطاقة متابعة قراءة القرآن الكريم باللون الأخضر الملكي مع المجسم ثلاثي الأبعاد
-                const SmoothEntranceWidget(
-                  delay: Duration(milliseconds: 60),
-                  child: HomeQuranReadingCard(),
-                ),
-
-                SizedBox(height: 14.h),
-
-                // 3. بطاقة الزاد السريع والأذكار التفاعلية الذكية (فوق مواقيت الصلاة)
-                const SmoothEntranceWidget(
-                  delay: Duration(milliseconds: 120),
-                  child: HomeQuickDhikrCard(),
-                ),
-
-                SizedBox(height: 14.h),
-
-                // 4. بطاقة الصلاة القادمة والعداد التنازلي مع شريط مواقيت الصلاة الستة
-                SmoothEntranceWidget(
-                  delay: const Duration(milliseconds: 180),
-                  child: HomePrayerCard(
-                    nextPrayer: nextPrayer,
-                    timeRemaining: timeRemaining,
-                    prayers: loadedData.prayers,
-                  ),
-                ),
-
-                SizedBox(height: 14.h),
-
-                // 5. شبكة الخدمات السريعة (القرآن الكريم، الأذكار، الأحاديث، الأدعية، القبلة، المساجد القريبة، تسبيح، المزيد)
-                const SmoothEntranceWidget(
-                  delay: Duration(milliseconds: 240),
-                  child: HomeQuickActionsGrid(),
-                ),
-
-                SizedBox(height: 24.h),
-              ],
-            ),
+              ),
+            ],
           );
         },
       ),

@@ -1,6 +1,65 @@
 import 'dart:math';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+/// Keeps the final word and the verse number in one inline layout box.
+TextSpan buildNumberedAyahSpan({
+  required String text,
+  required TextStyle style,
+  required int ayahNumber,
+  required bool isDark,
+  required bool isPlaying,
+  required VoidCallback onTap,
+  bool isLastRead = false,
+  Key? markerKey,
+}) {
+  // The Uthmani edition can end an ayah with a separate pause or sajdah sign.
+  final wordsEnd = text.replaceFirst(RegExp(r'(?:\s+[ۖ-ۭ]+)+$'), '').length;
+  final lastWordStart = text.substring(0, wordsEnd).lastIndexOf(' ') + 1;
+  final fontSize = style.fontSize!;
+  return TextSpan(
+    children: [
+      if (lastWordStart > 0)
+        TextSpan(
+          text: text.substring(0, lastWordStart),
+          style: style,
+          recognizer: TapGestureRecognizer()..onTap = onTap,
+        ),
+      WidgetSpan(
+        alignment: PlaceholderAlignment.baseline,
+        baseline: TextBaseline.alphabetic,
+        style: TextStyle(fontSize: fontSize),
+        child: GestureDetector(
+          key: markerKey,
+          onTap: onTap,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              textDirection: TextDirection.rtl,
+              children: [
+                Text(
+                  text.substring(lastWordStart),
+                  style: style,
+                  textScaler: TextScaler.noScaling,
+                  softWrap: false,
+                ),
+                AyahMedallion(
+                  ayahNumber: ayahNumber,
+                  fontSize: fontSize,
+                  isDark: isDark,
+                  isPlaying: isPlaying,
+                  isLastRead: isLastRead,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      TextSpan(text: ' ', style: style),
+    ],
+  );
+}
 
 class AyahMedallion extends StatelessWidget {
   final int ayahNumber;
@@ -29,9 +88,9 @@ class AyahMedallion extends StatelessWidget {
     final double dimension = (fontSize * 1.1).clamp(20.0, 34.0);
 
     return Container(
-      width: dimension.w,
-      height: dimension.w,
-      margin: EdgeInsets.symmetric(horizontal: 2.w),
+      width: dimension,
+      height: dimension,
+      margin: const EdgeInsets.symmetric(horizontal: 2),
       child: CustomPaint(
         painter: _AyahRosettePainter(
           isDark: isDark,
@@ -40,17 +99,20 @@ class AyahMedallion extends StatelessWidget {
         ),
         child: Center(
           child: Padding(
-            padding: EdgeInsets.only(top: 1.5.h),
+            padding: const EdgeInsets.only(top: 1.5),
             child: Text(
               _toArabic(ayahNumber),
               textAlign: TextAlign.center,
+              textScaler: TextScaler.noScaling,
               style: TextStyle(
                 fontFamily: 'Amiri',
-                fontSize: (dimension * 0.44).sp,
+                fontSize: dimension * 0.44,
                 fontWeight: FontWeight.bold,
                 color: isPlaying || isLastRead
                     ? const Color(0xFF143427)
-                    : (isDark ? const Color(0xFFD5AF72) : const Color(0xFF6B4423)),
+                    : (isDark
+                          ? const Color(0xFFD5AF72)
+                          : const Color(0xFF6B4423)),
                 height: 1.0,
               ),
             ),
@@ -82,8 +144,8 @@ class _AyahRosettePainter extends CustomPainter {
       ..color = isPlaying
           ? const Color(0xFFF9E7BA)
           : (isLastRead
-              ? const Color(0xFFF4E3C1)
-              : (isDark ? const Color(0xFF261E16) : const Color(0xFFFAF2E4)))
+                ? const Color(0xFFF4E3C1)
+                : (isDark ? const Color(0xFF261E16) : const Color(0xFFFAF2E4)))
       ..style = PaintingStyle.fill;
 
     // Rosette outline

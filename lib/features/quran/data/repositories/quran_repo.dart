@@ -200,9 +200,21 @@ class QuranRepositoryImpl implements QuranRepository {
     return null;
   }
 
+  /// فتح صندوق كاش المصحف عند أول حاجة فقط (بدلاً من فتحه أثناء إقلاع
+  /// التطبيق وقراءة كل بياناته الثقيلة قبل ظهور الرئيسية).
+  Future<void> _ensureCacheBoxOpen() async {
+    try {
+      await CacheHelper.openBox(StorageConstants.quranBoxName);
+    } catch (_) {}
+  }
+
   @override
   Future<List<SurahModel>> getAllSurahs() async {
-    final cached = getCachedSurahs();
+    var cached = getCachedSurahs();
+    if (cached == null || cached.isEmpty) {
+      await _ensureCacheBoxOpen();
+      cached = getCachedSurahs();
+    }
     if (cached != null && cached.isNotEmpty) {
       return cached;
     }
@@ -234,7 +246,11 @@ class QuranRepositoryImpl implements QuranRepository {
 
   @override
   Future<SurahModel> getSurahById(int id) async {
-    final cached = getCachedSurahById(id);
+    var cached = getCachedSurahById(id);
+    if (cached == null) {
+      await _ensureCacheBoxOpen();
+      cached = getCachedSurahById(id);
+    }
     if (cached != null) {
       prefetchAdjacentSurahs(id);
       return cached;
@@ -306,7 +322,11 @@ class QuranRepositoryImpl implements QuranRepository {
 
   @override
   Future<QuranSectionModel> getJuzDetail(int juzNumber) async {
-    final cached = getCachedJuzDetail(juzNumber);
+    var cached = getCachedJuzDetail(juzNumber);
+    if (cached == null) {
+      await _ensureCacheBoxOpen();
+      cached = getCachedJuzDetail(juzNumber);
+    }
     if (cached != null) {
       prefetchAdjacentAjza(juzNumber);
       return cached;
@@ -408,7 +428,11 @@ class QuranRepositoryImpl implements QuranRepository {
 
   @override
   Future<QuranSectionModel> getHizbDetail(int hizbNumber) async {
-    final cached = getCachedHizbDetail(hizbNumber);
+    var cached = getCachedHizbDetail(hizbNumber);
+    if (cached == null) {
+      await _ensureCacheBoxOpen();
+      cached = getCachedHizbDetail(hizbNumber);
+    }
     if (cached != null) {
       return cached;
     }

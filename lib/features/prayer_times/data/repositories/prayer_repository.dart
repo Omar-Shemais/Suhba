@@ -15,7 +15,21 @@ abstract class PrayerRepository {
     String? date,
   });
 
+  Future<List<PrayerTimesModel>> getPrayerSchedule({
+    required DateTime start,
+    required int days,
+    bool allowNetwork = true,
+    double? latitude,
+    double? longitude,
+  });
+
   Future<PrayerTimesModel?> getCachedPrayerTimes();
+
+  /// نسخة متزامنة من الكاش المحفوظ لليوم الحالي لعرض الرئيسية فوراً.
+  PrayerTimesModel? getCachedPrayerTimesSync();
+
+  /// تحميل كاش مواقيت اليوم من SharedPreferences الجاهزة مسبقاً بشكل متزامن.
+  void preloadCachedPrayerTimes(SharedPreferences prefs);
   Future<void> cachePrayerTimes(PrayerTimesModel prayerTimes);
   Future<bool> shouldUpdatePrayerTimes();
 }
@@ -25,6 +39,7 @@ class PrayerRepositoryImpl implements PrayerRepository {
   static const String _lastUpdateKey = 'last_prayer_update';
 
   SharedPreferences? _prefs;
+  PrayerTimesModel? _memoryCache;
 
   Future<SharedPreferences> get _getPrefs async {
     _prefs ??= await SharedPreferences.getInstance();
@@ -37,10 +52,10 @@ class PrayerRepositoryImpl implements PrayerRepository {
     double? longitude,
     String? date,
   }) async {
+    final format = DateFormat('dd-MM-yyyy', 'en_US');
+    final today = format.format(DateTime.now());
+    final formattedDate = date ?? today;
     try {
-      final formattedDate =
-          date ?? DateFormat('dd-MM-yyyy').format(DateTime.now());
-
       // ✅ استخدام endpoint الـ timings مع coordinates
       final endpoint = '${ApiConstants.aladhanBase}/timings/$formattedDate';
 
@@ -58,18 +73,136 @@ class PrayerRepositoryImpl implements PrayerRepository {
 
       if (response.statusCode == 200) {
         final prayerTimes = PrayerTimesModel.fromJson(response.data);
-        await cachePrayerTimes(prayerTimes);
+        if (formattedDate == today && prayerTimes.isValidForToday()) {
+          await cachePrayerTimes(prayerTimes);
+        }
         return Right(prayerTimes);
       } else {
         return Left('فشل في جلب مواقيت الصلاة');
       }
     } catch (e) {
+      final requestedDay = format.tryParseStrict(formattedDate, true);
+      if (requestedDay != null) {
+        final cached = await getPrayerSchedule(
+          start: requestedDay,
+          days: 1,
+          allowNetwork: false,
+          latitude: latitude,
+          longitude: longitude,
+        );
+        if (cached.isNotEmpty) return Right(cached.single);
+      }
       return Left('خطأ في الاتصال: ${e.toString()}');
     }
   }
 
   @override
+  Future<List<PrayerTimesModel>> getPrayerSchedule({
+    required DateTime start,
+    required int days,
+    bool allowNetwork = true,
+    double? latitude,
+    double? longitude,
+  }) async {
+    final first = DateTime.utc(start.year, start.month, start.day);
+    final end = first.add(Duration(days: days));
+    final months = [
+      for (
+        var month = DateTime.utc(first.year, first.month);
+        month.isBefore(end);
+        month = DateTime.utc(month.year, month.month + 1)
+      )
+        month,
+    ];
+    final prefs = await _getPrefs;
+    final method = prefs.getInt('prayer_calculation_method_id') ?? 5;
+    final lat = latitude ?? 31.0409;
+    final lng = longitude ?? 31.3785;
+
+    final calendars = await Future.wait(
+      months.map((month) async {
+        final key = 'prayer_calendar_${month.year}_${month.month}';
+        try {
+          final cached = prefs.getString(key);
+          final scope = '$lat,$lng,$method';
+          if (cached != null) {
+            final decoded = jsonDecode(cached) as Map<String, dynamic>;
+            if (decoded['scope'] == scope) {
+              return (decoded['days'] as List<dynamic>)
+                  .map(
+                    (day) =>
+                        PrayerTimesModel.fromMap(day as Map<String, dynamic>),
+                  )
+                  .toList();
+            }
+          }
+
+          if (!allowNetwork) return <PrayerTimesModel>[];
+
+          final response = await DioClient.getData(
+            endPoint:
+                '${ApiConstants.aladhanBase}/calendar/${month.year}/${month.month}',
+            queryParameters: {
+              'latitude': lat,
+              'longitude': lng,
+              'method': method,
+            },
+          );
+          final payload = response.data as Map<String, dynamic>;
+          final models = [
+            for (final day in payload['data'] as List<dynamic>)
+              PrayerTimesModel.fromJson({'data': day}),
+          ];
+          await prefs.setString(
+            key,
+            jsonEncode({
+              'scope': scope,
+              'days': [for (final model in models) model.toMap()],
+            }),
+          );
+          return models;
+        } catch (_) {
+          return <PrayerTimesModel>[];
+        }
+      }),
+    );
+    return [
+      for (final model in calendars.expand((days) => days))
+        if (model.prayerDate case final date?)
+          if (!date.isBefore(first) && date.isBefore(end)) model,
+    ]..sort((a, b) => a.prayerDate!.compareTo(b.prayerDate!));
+  }
+
+  @override
+  PrayerTimesModel? getCachedPrayerTimesSync() {
+    final cached = _memoryCache;
+    if (cached != null && cached.isValidForToday()) {
+      return cached;
+    }
+    return null;
+  }
+
+  @override
+  void preloadCachedPrayerTimes(SharedPreferences prefs) {
+    _prefs = prefs;
+    try {
+      final cachedString = prefs.getString(_prayerTimesKey);
+      if (cachedString == null || cachedString.isEmpty) {
+        _memoryCache = null;
+        return;
+      }
+      final cachedMap = json.decode(cachedString) as Map<String, dynamic>;
+      final prayerTimes = PrayerTimesModel.fromMap(cachedMap);
+      _memoryCache = prayerTimes.isValidForToday() ? prayerTimes : null;
+    } catch (_) {
+      _memoryCache = null;
+    }
+  }
+
+  @override
   Future<PrayerTimesModel?> getCachedPrayerTimes() async {
+    final memory = getCachedPrayerTimesSync();
+    if (memory != null) return memory;
     try {
       final prefs = await _getPrefs;
       final cachedString = prefs.getString(_prayerTimesKey);
@@ -82,8 +215,10 @@ class PrayerRepositoryImpl implements PrayerRepository {
       final prayerTimes = PrayerTimesModel.fromMap(cachedMap);
 
       if (prayerTimes.isValidForToday()) {
+        _memoryCache = prayerTimes;
         return prayerTimes;
       } else {
+        _memoryCache = null;
         await prefs.remove(_prayerTimesKey);
         return null;
       }
@@ -94,6 +229,9 @@ class PrayerRepositoryImpl implements PrayerRepository {
 
   @override
   Future<void> cachePrayerTimes(PrayerTimesModel prayerTimes) async {
+    // نحدّث الكاش في الذاكرة فوراً قبل الكتابة على القرص حتى تستفيد منه
+    // أول شاشة رئيسية بدون انتظار.
+    _memoryCache = prayerTimes;
     try {
       final prefs = await _getPrefs;
       final mapData = prayerTimes.toMap();

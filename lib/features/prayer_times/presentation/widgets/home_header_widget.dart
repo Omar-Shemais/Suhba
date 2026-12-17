@@ -20,19 +20,26 @@ class HomeHeaderWidget extends StatefulWidget {
 }
 
 class _HomeHeaderWidgetState extends State<HomeHeaderWidget> {
-  int _alertsCount = 6;
+  late int _alertsCount;
 
   @override
   void initState() {
     super.initState();
-    _loadAlertsCount();
+    // نبدأ بالقيمة المحفوظة في الذاكرة (المُحمّلة أثناء الإقلاع) فلا يوجد
+    // وميض أو إعادة بناء للهيدر بعد أول إطار.
+    _alertsCount = NotificationsFeedService.cachedAlertsCount ?? 6;
+    // نؤجل تحديث العدّاد لما بعد أول إطار كإجراء احتياطي خفيف.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadAlertsCount();
+    });
     NotificationsFeedService.alertsCountNotifier.addListener(_onAlertsChanged);
   }
 
   void _onAlertsChanged() {
-    if (mounted) {
+    final value = NotificationsFeedService.alertsCountNotifier.value;
+    if (mounted && value != _alertsCount) {
       setState(() {
-        _alertsCount = NotificationsFeedService.alertsCountNotifier.value;
+        _alertsCount = value;
       });
     }
   }
@@ -45,7 +52,7 @@ class _HomeHeaderWidgetState extends State<HomeHeaderWidget> {
 
   Future<void> _loadAlertsCount() async {
     final count = await NotificationsFeedService.getAlertsCount();
-    if (mounted) {
+    if (mounted && count != _alertsCount) {
       setState(() => _alertsCount = count);
     }
   }
@@ -64,29 +71,37 @@ class _HomeHeaderWidgetState extends State<HomeHeaderWidget> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final topPadding = MediaQuery.paddingOf(context).top;
+    final pageBackground =
+        isDark ? const Color(0xFF1E2125) : const Color(0xFFFAF5ED);
 
     return Stack(
       children: [
-        // الخلفية الفنية للمساجد والمآذن مع تدرج يندمج بسلاسة
+        // الخلفية الفنية للمساجد والمآذن مع تدرج لوني خفيف يندمج مع لون
+        // الصفحة بدلاً من ShaderMask الذي يفرض saveLayer ثقيلاً في كل رسم.
         Positioned.fill(
-          child: ShaderMask(
-            shaderCallback: (rect) {
-              return LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.white.withValues(alpha: isDark ? 0.35 : 0.65),
-                  Colors.white.withValues(alpha: isDark ? 0.15 : 0.35),
-                  Colors.transparent,
-                ],
-                stops: const [0.0, 0.6, 1.0],
-              ).createShader(rect);
-            },
-            blendMode: BlendMode.dstIn,
-            child: Image.asset(
-              AssetsData.headerMosqueBg,
-              fit: BoxFit.cover,
-              alignment: Alignment.topCenter,
+          child: Image.asset(
+            AssetsData.headerMosqueBg,
+            fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
+            cacheWidth: 900,
+            filterQuality: FilterQuality.low,
+          ),
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    pageBackground.withValues(alpha: isDark ? 0.65 : 0.35),
+                    pageBackground.withValues(alpha: isDark ? 0.85 : 0.65),
+                    pageBackground,
+                  ],
+                  stops: const [0.0, 0.6, 1.0],
+                ),
+              ),
             ),
           ),
         ),
@@ -141,6 +156,8 @@ class _HomeHeaderWidgetState extends State<HomeHeaderWidget> {
                       isDark ? AssetsData.logoDark : AssetsData.logo,
                       height: 52.h,
                       fit: BoxFit.contain,
+                      cacheWidth: 192,
+                      filterQuality: FilterQuality.low,
                     ),
                   ),
                   SizedBox(height: 6.h),

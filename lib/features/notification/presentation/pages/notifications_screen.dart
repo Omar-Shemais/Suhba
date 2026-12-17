@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
 import 'package:islamic_app/core/constants/assets.dart';
 import 'package:islamic_app/core/routes/app_routes.dart';
 import 'package:islamic_app/core/widgets/salawat_bottom_sheet.dart';
+import 'package:islamic_app/features/prayer_times/presentation/cubit/prayer_cubit.dart';
 import '../../data/models/notification_item_model.dart';
 import '../../data/services/notifications_feed_service.dart';
 
@@ -26,7 +28,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   Future<void> _loadData() async {
-    final list = await NotificationsFeedService.getNotifications();
+    final prayers = context.read<PrayerCubit?>()?.state;
+    final list = await NotificationsFeedService.getNotifications(
+      nextPrayer: prayers is PrayerLoaded ? prayers.nextPrayer : null,
+    );
     final count = await NotificationsFeedService.getAlertsCount();
     if (mounted) {
       setState(() {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:islamic_app/core/utils/hijri_date.dart';
 
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
@@ -52,41 +53,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
     'ذُو الحِجَّة',
   ];
 
-  // خوارزمية التحويل من التاريخ الميلادي إلى الهجري بدقة وبدون إنترنت
-  static int _gToJd(int year, int month, int day) {
-    var y = year;
-    var m = month;
-    if (m <= 2) {
-      y -= 1;
-      m += 12;
-    }
-    final a = (y / 100).floor();
-    final b = 2 - a + (a / 4).floor();
-    return (365.25 * (y + 4716)).floor() +
-        (30.6001 * (m + 1)).floor() +
-        day +
-        b -
-        1524;
-  }
-
-  static ({int year, int month, int day}) _getHijriDate(DateTime date) {
-    final jd = _gToJd(date.year, date.month, date.day);
-    var l = jd - 1948440 + 10632;
-    final n = ((l - 1) / 10631).floor();
-    l = l - 10631 * n + 354;
-    final j =
-        ((10985 - l) / 5316).floor() * ((50 * l) / 17719).floor() +
-        (l / 5670).floor() * ((43 * l) / 15238).floor();
-    l =
-        l -
-        ((30 - j) / 15).floor() * ((17719 * j) / 50).floor() -
-        (j / 16).floor() * ((15238 * j) / 43).floor() +
-        29;
-    final m = ((24 * l) / 709).floor();
-    final d = l - ((709 * m) / 24).floor();
-    final y = 30 * n + j - 30;
-    return (year: y, month: m, day: d);
-  }
+  static ({int year, int month, int day}) _getHijriDate(DateTime date) =>
+      HijriDate.fromGregorian(date);
 
   // قائمة المناسبات الإسلامية الكبرى
   static String? _getIslamicOccasion(int hijriMonth, int hijriDay) {

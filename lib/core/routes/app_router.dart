@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
@@ -35,6 +36,7 @@ import '../../features/community/presentation/pages/premium_community_page.dart'
 import '../../features/community/presentation/pages/premium_create_post_page.dart';
 import '../../features/community/presentation/cubits/community/community_cubit.dart';
 import '../../features/community/community_injector.dart' as community_di;
+import '../../features/community/presentation/widgets/community_gate.dart';
 import '../../features/khatmah/presentation/pages/khatmah_screen.dart';
 import '../../features/fasting/presentation/pages/fasting_sunan_screen.dart';
 import '../../features/settings/presentation/pages/notification_settings_screen.dart';
@@ -54,7 +56,7 @@ class AppRouter {
   GoRouter get router => GoRouter(
     navigatorKey: navigatorKey,
     initialLocation: initialLocation,
-    debugLogDiagnostics: true,
+    debugLogDiagnostics: kDebugMode,
     redirect: _handleRedirect,
     refreshListenable: GoRouterRefreshStream(authCubit.stream),
     routes: [
@@ -84,7 +86,7 @@ class AppRouter {
         name: 'home',
         pageBuilder: (context, state) => CustomTransitionPage(
           key: state.pageKey,
-          transitionDuration: const Duration(milliseconds: 700),
+          transitionDuration: const Duration(milliseconds: 250),
           child: const HomeScreen(),
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             return FadeTransition(opacity: animation, child: child);
@@ -226,19 +228,23 @@ class AppRouter {
       GoRoute(
         path: AppRoutes.community,
         name: 'community',
-        builder: (context, state) => BlocProvider.value(
-          // Use singleton instance for caching
-          value: community_di.sl<CommunityCubit>(),
-          child: const PremiumCommunityPage(),
+        builder: (context, state) => CommunityGate(
+          builder: (context) => BlocProvider.value(
+            // Use singleton instance for caching
+            value: community_di.sl<CommunityCubit>(),
+            child: const PremiumCommunityPage(),
+          ),
         ),
       ),
       GoRoute(
         path: '/community/create',
         name: 'community-create',
-        builder: (context, state) => BlocProvider.value(
-          // Use singleton instance for caching
-          value: community_di.sl<CommunityCubit>(),
-          child: const PremiumCreatePostPage(),
+        builder: (context, state) => CommunityGate(
+          builder: (context) => BlocProvider.value(
+            // Use singleton instance for caching
+            value: community_di.sl<CommunityCubit>(),
+            child: const PremiumCreatePostPage(),
+          ),
         ),
       ),
 

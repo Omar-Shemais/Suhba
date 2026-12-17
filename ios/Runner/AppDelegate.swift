@@ -2,7 +2,6 @@ import UIKit
 import Flutter
 import AVFoundation
 import MediaPlayer
-import GoogleMaps
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
@@ -21,9 +20,6 @@ import GoogleMaps
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
-        
-        // 🗺️ Initialize Google Maps
-        GMSServices.provideAPIKey("AIzaSyCZ4hpeRm89E-8lLsOPmNvLoIoNpX1PeZs")
         
         // 1. Setup Flutter Controller & Channel
         let controller : FlutterViewController = window?.rootViewController as! FlutterViewController

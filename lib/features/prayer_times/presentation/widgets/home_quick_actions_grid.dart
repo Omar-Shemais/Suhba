@@ -126,20 +126,37 @@ class HomeQuickActionsGrid extends StatelessWidget {
 
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: 16.w),
-      child: GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        itemCount: items.length,
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 4,
-          mainAxisSpacing: 10.h,
-          crossAxisSpacing: 10.w,
-          childAspectRatio: 0.88,
-        ),
-        itemBuilder: (context, index) {
-          final item = items[index];
-          return _buildGridCard(context, item, isDark);
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final spacing = 10.w;
+          final cellWidth = (constraints.maxWidth - spacing * 3) / 4;
+          final cellHeight = cellWidth / 0.88;
+
+          Widget buildRow(int start) {
+            return SizedBox(
+              height: cellHeight,
+              child: Row(
+                children: [
+                  for (var i = 0; i < 4; i++) ...[
+                    if (i > 0) SizedBox(width: spacing),
+                    Expanded(
+                      child: _buildGridCard(context, items[start + i], isDark),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          }
+
+          // صفّان ثابتان بدلاً من GridView shrinkWrap لتقليل تكلفة البناء
+          // والتخطيط أثناء أول فتح وتمرير الرئيسية.
+          return Column(
+            children: [
+              buildRow(0),
+              SizedBox(height: 10.h),
+              buildRow(4),
+            ],
+          );
         },
       ),
     );
@@ -163,13 +180,6 @@ class HomeQuickActionsGrid extends StatelessWidget {
               color: isDark ? const Color(0xFF383E46) : const Color(0xFFEADBCE),
               width: 1.1,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.03),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-            ],
           ),
           padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 8.h),
           child: Column(

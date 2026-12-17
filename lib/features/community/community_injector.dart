@@ -19,6 +19,8 @@ final sl = GetIt.instance;
 /// Setup dependency injection for Community feature
 /// Call this in main.dart after initializing Supabase
 void setupCommunityInjector() {
+  if (sl.isRegistered<CommunityCubit>()) return;
+
   // ==================== Services ====================
 
   // Supabase Storage Service

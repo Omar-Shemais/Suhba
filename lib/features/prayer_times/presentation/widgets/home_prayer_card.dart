@@ -1,18 +1,78 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/models/prayer_times_model.dart';
 
-class HomePrayerCard extends StatelessWidget {
+class HomePrayerCard extends StatefulWidget {
   final PrayerInfo nextPrayer;
   final String timeRemaining;
   final List<PrayerInfo> prayers;
+
+  /// عند تفعيلها يتحدّث نص العدّاد التنازلي وحده كل ثانية دون إعادة بناء
+  /// البطاقة أو الصفحة.
+  final bool liveCountdown;
 
   const HomePrayerCard({
     super.key,
     required this.nextPrayer,
     required this.timeRemaining,
     required this.prayers,
+    this.liveCountdown = false,
   });
+
+  @override
+  State<HomePrayerCard> createState() => _HomePrayerCardState();
+}
+
+class _HomePrayerCardState extends State<HomePrayerCard> {
+  late final ValueNotifier<String> _remaining;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _remaining = ValueNotifier<String>(widget.timeRemaining);
+    _syncTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomePrayerCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.liveCountdown) {
+      if (_remaining.value != widget.timeRemaining) {
+        _remaining.value = widget.timeRemaining;
+      }
+    } else if (oldWidget.nextPrayer.time != widget.nextPrayer.time) {
+      _remaining.value = PrayerTimesModel.formatTimeRemaining(
+        widget.nextPrayer.time,
+      );
+    }
+    if (oldWidget.liveCountdown != widget.liveCountdown) {
+      _syncTimer();
+    }
+  }
+
+  void _syncTimer() {
+    _timer?.cancel();
+    _timer = null;
+    if (!widget.liveCountdown) return;
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final next = PrayerTimesModel.formatTimeRemaining(
+        widget.nextPrayer.time,
+      );
+      if (next != _remaining.value) {
+        _remaining.value = next;
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _remaining.dispose();
+    super.dispose();
+  }
 
   IconData _getPrayerIcon(String prayerName) {
     switch (prayerName.toLowerCase()) {
@@ -88,7 +148,7 @@ class HomePrayerCard extends StatelessWidget {
                     ),
                     SizedBox(height: 2.h),
                     Text(
-                      nextPrayer.nameAr,
+                      widget.nextPrayer.nameAr,
                       style: TextStyle(
                         fontFamily: 'Amiri',
                         fontSize: 28.sp,
@@ -108,16 +168,21 @@ class HomePrayerCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(
-                      timeRemaining,
-                      textDirection: TextDirection.ltr,
-                      style: TextStyle(
-                        fontSize: 24.sp,
-                        fontWeight: FontWeight.bold,
-                        color: isDark
-                            ? const Color(0xFF2E7D5E)
-                            : const Color(0xFF143427),
-                        letterSpacing: 0.8,
+                    RepaintBoundary(
+                      child: ValueListenableBuilder<String>(
+                        valueListenable: _remaining,
+                        builder: (context, value, _) => Text(
+                          value,
+                          textDirection: TextDirection.ltr,
+                          style: TextStyle(
+                            fontSize: 24.sp,
+                            fontWeight: FontWeight.bold,
+                            color: isDark
+                                ? const Color(0xFF2E7D5E)
+                                : const Color(0xFF143427),
+                            letterSpacing: 0.8,
+                          ),
+                        ),
                       ),
                     ),
                     SizedBox(height: 2.h),
@@ -153,7 +218,7 @@ class HomePrayerCard extends StatelessWidget {
           // شريط مواقيت الصلاة الستة بشكل أفقي مدمج ومريح
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: prayers.map((prayer) {
+            children: widget.prayers.map((prayer) {
               final isNext = prayer.isNext;
               final isPassed = prayer.isPassed;
 

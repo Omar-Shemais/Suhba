@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
 import 'package:hive/hive.dart';
 import 'package:islamic_app/core/constants/api_constants.dart';
@@ -114,14 +115,22 @@ void setupServiceLocator() {
   );
 
   getIt.registerLazySingleton<Dio>(
-    () => Dio(
-      BaseOptions(
-        baseUrl: ApiConstants.hadithApiBase,
-        connectTimeout: const Duration(seconds: 4),
-        receiveTimeout: const Duration(seconds: 4),
-        responseType: ResponseType.json,
-      ),
-    )..interceptors.add(LogInterceptor(requestBody: true, responseBody: true)),
+    () {
+      final dio = Dio(
+        BaseOptions(
+          baseUrl: ApiConstants.hadithApiBase,
+          connectTimeout: const Duration(seconds: 4),
+          receiveTimeout: const Duration(seconds: 4),
+          responseType: ResponseType.json,
+        ),
+      );
+      if (kDebugMode) {
+        dio.interceptors.add(
+          LogInterceptor(requestBody: true, responseBody: true),
+        );
+      }
+      return dio;
+    },
     instanceName: 'hadithDio',
   );
   // Hadith Repository

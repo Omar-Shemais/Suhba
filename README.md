@@ -182,7 +182,7 @@ lib/
 - **Navigation:** `go_router` (^14.7.0)
 - **Audio & Media:** `audio_service` (^0.18.18), `just_audio` / `ExoPlayer`
 - **Location & Sensors:** `geolocator` (^14.0.2), `flutter_compass` (^0.8.1)
-- **Maps:** `google_maps_flutter` (^2.13.1)
+- **Maps:** `flutter_map` مع خرائط OpenStreetMap وOverpass API للمساجد القريبة. يمكن تفعيل Geoapify كبحث احتياطي عند تعذّر الاتصال بخوادم Overpass عبر `--dart-define=GEOAPIFY_API_KEY=YOUR_KEY`.
 - **Networking:** `dio` (^5.7.0)
 - **Internationalization:** `easy_localization` (^3.0.5) (عربي / English)
 - **Responsive Layout:** `flutter_screenutil` (^5.9.3)
@@ -245,3 +245,12 @@ flutter build apk --release
 <b>تطبيق صحبة — رفيقك في رحلتك الروحية</b><br>
 نسأل الله أن ينفع به ويكتب أجره للجميع.
 </div>
+
+## تراخيص تسجيلات الأذان
+
+- **المسجد الحرام** — تسجيل «Adhan, Great Mosque of Mecca - Jan 21, 2013» بواسطة Seyfula Islam. [المصدر](https://commons.wikimedia.org/wiki/File:Adhan,_Great_Mosque_of_Mecca_-_Jan_21,_2013.webm) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). استُخرج الصوت وحُذفت المقدمة وحُوّل إلى MP3.
+- **محمد رمضان سعد** — تسجيل أذان مقدَّم من المستخدم.
+- **ناصر القطامي** — تسجيل أذان مقدَّم من المستخدم.
+- **مصطفى إسماعيل** — تسجيل أذان مقدَّم من المستخدم.
+
+أصوات إشعارات iOS مقتطفات WAV مدتها 28 ثانية مع تلاشي الصوت عند النهاية.

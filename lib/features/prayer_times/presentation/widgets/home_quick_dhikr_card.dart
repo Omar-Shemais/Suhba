@@ -84,13 +84,6 @@ class _HomeQuickDhikrCardState extends State<HomeQuickDhikrCard> {
           color: isDark ? const Color(0xFF383E46) : const Color(0xFFEADBCE),
           width: 1.2,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.08 : 0.025),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -176,20 +169,23 @@ class _HomeQuickDhikrCardState extends State<HomeQuickDhikrCard> {
           SizedBox(height: 8.h),
 
           // 2. الكروت التفاعلية السريعة مع سكرول فائق السلاسة والسرعة
-          SizedBox(
-            height: 140.h,
-            child: PageView.builder(
-              controller: _pageController,
-              itemCount: cards.length,
-              physics: const BouncingScrollPhysics(),
-              onPageChanged: (index) {
-                setState(() {
-                  _currentPage = index;
-                });
-              },
-              itemBuilder: (context, index) {
-                return cards[index];
-              },
+          RepaintBoundary(
+            child: SizedBox(
+              height: 140.h,
+              child: PageView.builder(
+                controller: _pageController,
+                itemCount: cards.length,
+                physics: const BouncingScrollPhysics(),
+                allowImplicitScrolling: false,
+                onPageChanged: (index) {
+                  setState(() {
+                    _currentPage = index;
+                  });
+                },
+                itemBuilder: (context, index) {
+                  return cards[index];
+                },
+              ),
             ),
           ),
         ],

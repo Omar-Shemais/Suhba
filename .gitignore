@@ -49,3 +49,6 @@ app.*.map.json
 *.jks
 *.keystore
 key.properties
+
+# Local Geoapify configuration
+/geoapify.local.json

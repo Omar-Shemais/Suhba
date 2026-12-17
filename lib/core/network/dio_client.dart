@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 class DioClient {
   final Dio dio;
@@ -10,16 +11,18 @@ class DioClient {
   static DioClient _create() {
     final dio = Dio(
       BaseOptions(
-        connectTimeout: const Duration(seconds: 20),
-        receiveTimeout: const Duration(seconds: 20),
-        sendTimeout: const Duration(seconds: 20),
+        connectTimeout: const Duration(seconds: 6),
+        receiveTimeout: const Duration(seconds: 6),
+        sendTimeout: const Duration(seconds: 6),
         responseType: ResponseType.json,
         followRedirects: true,
       ),
     );
-    dio.interceptors.add(
-      LogInterceptor(requestBody: false, responseBody: false),
-    );
+    if (kDebugMode) {
+      dio.interceptors.add(
+        LogInterceptor(requestBody: false, responseBody: false),
+      );
+    }
     return DioClient._(dio);
   }
 

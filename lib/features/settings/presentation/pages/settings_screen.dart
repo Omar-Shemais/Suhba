@@ -194,7 +194,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           });
                           // إعادة تحميل مواقيت الصلاة لتطبيق المعيار الجديد
                           try {
-                            context.read<PrayerCubit>().loadPrayerTimes();
+                            context.read<PrayerCubit>().loadPrayerTimes(
+                              forceRefresh: true,
+                            );
                           } catch (_) {}
                           Navigator.pop(ctx);
                         }

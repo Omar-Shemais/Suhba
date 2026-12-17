@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:islamic_app/core/constants/assets.dart';
+import 'package:islamic_app/core/services/adhan_voice.dart';
+import 'package:islamic_app/core/services/azan_notification_service.dart';
+import '../widgets/adhan_voice_picker.dart';
+import 'package:islamic_app/features/prayer_times/presentation/cubit/prayer_cubit.dart';
 import 'package:islamic_app/core/services/notification_settings_manager.dart';
 
 class NotificationSettingsScreen extends StatefulWidget {
@@ -13,6 +18,51 @@ class NotificationSettingsScreen extends StatefulWidget {
 
 class _NotificationSettingsScreenState
     extends State<NotificationSettingsScreen> {
+  Future<void> _rescheduleEnabledPrayers(bool enabled) async {
+    if (!mounted || !enabled) return;
+    await context.read<PrayerCubit?>()?.loadPrayerTimes(silentUpdate: true);
+  }
+
+  AdhanVoice _adhanVoice = AdhanVoice.original;
+  bool _savingAdhanVoice = false;
+  bool _needsExactAlarmPermission = false;
+
+  Future<void> _allowExactAlarms() async {
+    await AzanNotificationService.requestExactAlarmPermission();
+    final needsPermission = await AzanNotificationService.needsExactAlarmPermission();
+    if (!mounted) return;
+    setState(() => _needsExactAlarmPermission = needsPermission);
+    await _rescheduleEnabledPrayers(!needsPermission && _masterEnabled);
+  }
+
+  Future<void> _chooseAdhanVoice() async {
+    final voice = await showModalBottomSheet<AdhanVoice>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+      builder: (_) => AdhanVoicePicker(selected: _adhanVoice),
+    );
+    if (!mounted || voice == null) return;
+
+    setState(() => _savingAdhanVoice = true);
+    try {
+      await voice.select();
+      if (!mounted) return;
+      setState(() => _adhanVoice = voice);
+      await _rescheduleEnabledPrayers(_masterEnabled);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذّر حفظ صوت الأذان. حاول مرة أخرى.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingAdhanVoice = false);
+    }
+  }
+
   bool _masterEnabled = true;
   bool _prayersMasterEnabled = true;
   bool _fajrSpecificEnabled = true;
@@ -38,6 +88,8 @@ class _NotificationSettingsScreenState
   }
 
   Future<void> _loadAllSettings() async {
+    final voice = await AdhanVoice.selected();
+    final needsExactPermission = await AzanNotificationService.needsExactAlarmPermission();
     final master = await NotificationSettingsManager.isMasterEnabled();
     final prayersMaster =
         await NotificationSettingsManager.isPrayerMasterEnabled();
@@ -70,6 +122,8 @@ class _NotificationSettingsScreenState
 
     if (mounted) {
       setState(() {
+        _adhanVoice = voice;
+        _needsExactAlarmPermission = needsExactPermission;
         _masterEnabled = master;
         _prayersMasterEnabled = prayersMaster;
         _fajrSpecificEnabled = fajrSpecific;
@@ -157,6 +211,30 @@ class _NotificationSettingsScreenState
 
                               // بطاقة مواقيت الصلاة
                               _buildPrayersCard(isDark),
+                              if (_needsExactAlarmPermission)
+                                TextButton.icon(
+                                  onPressed: _allowExactAlarms,
+                                  icon: const Icon(Icons.alarm_add_rounded),
+                                  label: const Text('السماح بتنبيهات الأذان الدقيقة'),
+                                ),
+                              const SizedBox(height: 8),
+                              Card(
+                                color: isDark
+                                    ? const Color(0xFF282C32)
+                                    : const Color(0xFFFFFCF7),
+                                child: ListTile(
+                                  leading: const Icon(Icons.volume_up_rounded),
+                                  title: const Text('صوت الأذان'),
+                                  subtitle: Text(_adhanVoice.label),
+                                  trailing: _savingAdhanVoice
+                                      ? const SizedBox.square(
+                                          dimension: 20,
+                                          child: CircularProgressIndicator(strokeWidth: 2),
+                                        )
+                                      : const Icon(Icons.chevron_left_rounded),
+                                  onTap: _savingAdhanVoice ? null : _chooseAdhanVoice,
+                                ),
+                              ),
                               SizedBox(height: 18.h),
 
                               // 3. فاصل عنوان قسم صيام السنن
@@ -293,6 +371,7 @@ class _NotificationSettingsScreenState
                 _khatmahReminderEnabled = val;
               });
               await NotificationSettingsManager.setMasterEnabled(val);
+              await _rescheduleEnabledPrayers(val);
             },
           ),
           SizedBox(width: 14.w),
@@ -435,6 +514,7 @@ class _NotificationSettingsScreenState
                   await NotificationSettingsManager.setPrayerIndividualEnabled('asr', val);
                   await NotificationSettingsManager.setPrayerIndividualEnabled('maghrib', val);
                   await NotificationSettingsManager.setPrayerIndividualEnabled('isha', val);
+                  await _rescheduleEnabledPrayers(val);
                 },
               ),
               SizedBox(width: 14.w),
@@ -501,6 +581,7 @@ class _NotificationSettingsScreenState
                     await NotificationSettingsManager.setFajrSpecificEnabled(
                       val,
                     );
+                    await _rescheduleEnabledPrayers(val);
                   },
                 ),
                 SizedBox(width: 12.w),
@@ -589,6 +670,7 @@ class _NotificationSettingsScreenState
                 'dhuhr',
                 val,
               );
+              await _rescheduleEnabledPrayers(val);
             },
           ),
           _buildPrayerRow(
@@ -602,6 +684,7 @@ class _NotificationSettingsScreenState
                 'asr',
                 val,
               );
+              await _rescheduleEnabledPrayers(val);
             },
           ),
           _buildPrayerRow(
@@ -615,6 +698,7 @@ class _NotificationSettingsScreenState
                 'maghrib',
                 val,
               );
+              await _rescheduleEnabledPrayers(val);
             },
           ),
           _buildPrayerRow(
@@ -629,6 +713,7 @@ class _NotificationSettingsScreenState
                 'isha',
                 val,
               );
+              await _rescheduleEnabledPrayers(val);
             },
           ),
         ],

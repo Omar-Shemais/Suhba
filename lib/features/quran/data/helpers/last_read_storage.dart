@@ -14,6 +14,42 @@ class LastReadManager {
   // ذاكرة مؤقتة فائقة السرعة تمنع القراءة من القرص أثناء التمرير (O(1) in-memory cache)
   static LastReadModel? _cachedLastRead;
 
+  static LastReadModel? get cachedLastRead => _cachedLastRead;
+
+  /// تحميل آخر قراءة من كائن SharedPreferences جاهز مسبقاً بشكل متزامن
+  /// أثناء الإقلاع، فلا تحتاج الرئيسية أي قراءة قرص إضافية.
+  static void preloadFromPrefs(SharedPreferences prefs) {
+    try {
+      final surahId = prefs.getInt(_keySurahId);
+      final ayahNumber = prefs.getInt(_keyAyahNumber);
+      final surahName = prefs.getString(_keySurahName);
+      final surahNameArabic = prefs.getString(_keySurahNameArabic);
+      final totalVerses = prefs.getInt(_keyTotalVerses);
+
+      if (surahId == null || ayahNumber == null) {
+        _cachedLastRead = LastReadModel(
+          surahId: 2,
+          ayahNumber: 1,
+          surahName: 'Al-Baqarah',
+          surahNameArabic: 'سورة البقرة',
+          totalVerses: 286,
+          isDefault: true,
+        );
+      } else {
+        _cachedLastRead = LastReadModel(
+          surahId: surahId,
+          ayahNumber: ayahNumber,
+          surahName: surahName ?? 'Al-Baqarah',
+          surahNameArabic: surahNameArabic ?? 'سورة البقرة',
+          totalVerses: totalVerses ?? 286,
+          isDefault: false,
+        );
+      }
+    } catch (_) {
+      _cachedLastRead = null;
+    }
+  }
+
   /// فحص فوري وسريع لمعرفة إن كانت الآية هي آخر قراءة
   static bool isAyahLastRead(int surahId, int ayahNumber) {
     if (_cachedLastRead == null || _cachedLastRead!.isDefault) {

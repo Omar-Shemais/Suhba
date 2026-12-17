@@ -17,8 +17,12 @@ class _HomeQuranReadingCardState extends State<HomeQuranReadingCard> with Widget
   @override
   void initState() {
     super.initState();
+    _lastRead = LastReadManager.cachedLastRead;
     WidgetsBinding.instance.addObserver(this);
-    _loadLastRead();
+    // إن كان الكاش متاحاً من الإقلاع نعرضه فوراً بدون أي قراءة إضافية.
+    if (_lastRead == null) {
+      _loadLastRead();
+    }
     LastReadManager.lastReadUpdated.addListener(_loadLastRead);
   }
 
@@ -37,12 +41,11 @@ class _HomeQuranReadingCardState extends State<HomeQuranReadingCard> with Widget
   }
 
   Future<void> _loadLastRead() async {
-    final lastRead = await LastReadManager.getLastRead(forceReload: true);
-    if (mounted) {
-      setState(() {
-        _lastRead = lastRead;
-      });
-    }
+    final lastRead = await LastReadManager.getLastRead();
+    if (!mounted || identical(_lastRead, lastRead)) return;
+    setState(() {
+      _lastRead = lastRead;
+    });
   }
 
   String _toArabicDigits(int number) {
@@ -236,6 +239,8 @@ class _HomeQuranReadingCardState extends State<HomeQuranReadingCard> with Widget
                       child: Image.asset(
                         AssetsData.quran3dBook,
                         fit: BoxFit.cover,
+                        cacheWidth: 360,
+                        filterQuality: FilterQuality.low,
                       ),
                     ),
                   ),

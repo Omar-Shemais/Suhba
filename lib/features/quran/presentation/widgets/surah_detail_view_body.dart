@@ -1,6 +1,5 @@
 // ignore_for_file: deprecated_member_use, use_build_context_synchronously
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -679,22 +678,41 @@ class _SurahDetailViewBodyState extends State<SurahDetailViewBody> {
                                               color: Colors.amberAccent,
                                             ),
                                             SizedBox(width: 4.w),
-                                            Text(
-                                              'آخر موضع قراءة (آية ${verse.id})',
-                                              style: TextStyle(
-                                                fontSize: 11.sp,
-                                                fontWeight: FontWeight.bold,
-                                                color: Colors.white,
-                                                fontFamily: 'Amiri',
+                                            Flexible(
+                                              child: Text(
+                                                'آخر موضع قراءة (آية ${verse.id})',
+                                                style: TextStyle(
+                                                  fontSize: 11.sp,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Colors.white,
+                                                  fontFamily: 'Amiri',
+                                                ),
                                               ),
                                             ),
                                           ],
                                         ),
                                       ),
                                     ),
-                                  TextSpan(
-                                    text:
-                                        '${_cleanVerseText(sId, verse.id, verse.text)} ',
+                                  buildNumberedAyahSpan(
+                                    text: _cleanVerseText(
+                                      sId,
+                                      verse.id,
+                                      verse.text,
+                                    ),
+                                    ayahNumber: verse.id,
+                                    isDark: isDark,
+                                    isPlaying: isPlayingThis || isTargetAyah,
+                                    markerKey: _ayahKeys.putIfAbsent(
+                                      verse.id,
+                                      () => GlobalKey(),
+                                    ),
+                                    onTap: () => _showAyahOptions(
+                                      context,
+                                      verse,
+                                      'سورة $cleanName',
+                                      sId,
+                                      surah.totalVerses,
+                                    ),
                                     style: TextStyle(
                                       fontFamily: 'Amiri',
                                       fontSize: kSurahFontSize.sp,
@@ -704,11 +722,11 @@ class _SurahDetailViewBodyState extends State<SurahDetailViewBody> {
                                           ? const Color(0xFF143427)
                                           : (isTargetAyah)
                                           ? (isDark
-                                              ? const Color(0xFF81C784)
-                                              : const Color(0xFF143427))
+                                                ? const Color(0xFF81C784)
+                                                : const Color(0xFF143427))
                                           : (isDark
-                                              ? Colors.white
-                                              : const Color(0xFF1E1711)),
+                                                ? Colors.white
+                                                : const Color(0xFF1E1711)),
                                       backgroundColor: isPlayingThis
                                           ? const Color(
                                               0xFF143427,
@@ -719,41 +737,7 @@ class _SurahDetailViewBodyState extends State<SurahDetailViewBody> {
                                             ).withValues(alpha: 0.14)
                                           : Colors.transparent,
                                     ),
-                                    recognizer: TapGestureRecognizer()
-                                      ..onTap = () => _showAyahOptions(
-                                        context,
-                                        verse,
-                                        'سورة $cleanName',
-                                        sId,
-                                        surah.totalVerses,
-                                      ),
                                   ),
-                                  WidgetSpan(
-                                    alignment: PlaceholderAlignment.middle,
-                                    child: KeyedSubtree(
-                                      key: _ayahKeys.putIfAbsent(
-                                        verse.id,
-                                        () => GlobalKey(),
-                                      ),
-                                      child: GestureDetector(
-                                        onTap: () => _showAyahOptions(
-                                          context,
-                                          verse,
-                                          'سورة $cleanName',
-                                          sId,
-                                          surah.totalVerses,
-                                        ),
-                                        child: AyahMedallion(
-                                          ayahNumber: verse.id,
-                                          fontSize: kSurahFontSize,
-                                          isDark: isDark,
-                                          isPlaying:
-                                              isPlayingThis || isTargetAyah,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const TextSpan(text: ' '),
                                 ],
                               );
                             }(),

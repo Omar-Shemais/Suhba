@@ -1,3 +1,5 @@
+import 'package:intl/intl.dart';
+
 class PrayerTimesModel {
   final String fajr;
   final String sunrise;
@@ -15,6 +17,8 @@ class PrayerTimesModel {
   final String weekdayAr; // اسم اليوم بالعربي
   final String weekdayEn; // اسم اليوم بالإنجليزي
   final DateTime cachedDate;
+  final DateTime? prayerDate;
+  final String? timeZone;
 
   PrayerTimesModel({
     required this.fajr,
@@ -33,6 +37,8 @@ class PrayerTimesModel {
     required this.weekdayAr,
     required this.weekdayEn,
     required this.cachedDate,
+    this.prayerDate,
+    this.timeZone,
   });
 
   factory PrayerTimesModel.fromJson(Map<String, dynamic> json) {
@@ -67,6 +73,11 @@ class PrayerTimesModel {
       weekdayEn: gregorian['weekday']['en'] ?? '',
 
       cachedDate: DateTime.now(),
+      prayerDate: DateFormat(
+        'dd-MM-yyyy',
+        'en_US',
+      ).tryParseStrict(gregorian['date'] as String? ?? '', true),
+      timeZone: (json['data']['meta'] as Map?)?['timezone'] as String?,
     );
   }
 
@@ -167,6 +178,8 @@ class PrayerTimesModel {
       'weekdayAr': weekdayAr,
       'weekdayEn': weekdayEn,
       'cachedDate': cachedDate.toIso8601String(),
+      'prayerDate': prayerDate?.toIso8601String(),
+      'timeZone': timeZone,
     };
   }
 
@@ -187,17 +200,59 @@ class PrayerTimesModel {
       hijriYear: map['hijriYear'] ?? '',
       weekdayAr: map['weekdayAr'] ?? '',
       weekdayEn: map['weekdayEn'] ?? '',
+      prayerDate: DateTime.tryParse(map['prayerDate'] as String? ?? ''),
+      timeZone: map['timeZone'] as String?,
       cachedDate: DateTime.parse(
         map['cachedDate'] ?? DateTime.now().toIso8601String(),
       ),
     );
   }
 
+  /// حساب الوقت المتبقي لوقت صلاة معين بصيغة hh:mm:ss.
+  static String formatTimeRemaining(String prayerTime, {DateTime? now}) {
+    try {
+      final current = now ?? DateTime.now();
+      final cleanTime = prayerTime.trim();
+      final parts = cleanTime.split(' ');
+      if (parts.isEmpty) return '00:00:00';
+      final timeParts = parts[0].split(':');
+      if (timeParts.length < 2) return '00:00:00';
+      int hour = int.parse(timeParts[0]);
+      final minute = int.parse(timeParts[1]);
+      final period = parts.length > 1 ? parts[1].toUpperCase() : '';
+      if (period == 'PM' && hour != 12) {
+        hour += 12;
+      } else if (period == 'AM' && hour == 12) {
+        hour = 0;
+      }
+      var target = DateTime(
+        current.year,
+        current.month,
+        current.day,
+        hour,
+        minute,
+      );
+      if (target.isBefore(current)) {
+        target = target.add(const Duration(days: 1));
+      }
+      final difference = target.difference(current);
+      final hours = difference.inHours;
+      final minutes = difference.inMinutes.remainder(60);
+      final seconds = difference.inSeconds.remainder(60);
+      return '${hours.toString().padLeft(2, '0')}:'
+          '${minutes.toString().padLeft(2, '0')}:'
+          '${seconds.toString().padLeft(2, '0')}';
+    } catch (_) {
+      return '00:00:00';
+    }
+  }
+
   bool isValidForToday() {
     final now = DateTime.now();
-    return cachedDate.year == now.year &&
-        cachedDate.month == now.month &&
-        cachedDate.day == now.day;
+    final date = prayerDate ?? cachedDate;
+    return date.year == now.year &&
+        date.month == now.month &&
+        date.day == now.day;
   }
 }
 

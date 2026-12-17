@@ -12,9 +12,11 @@ class ApiConstants {
       'https://ahegazy.github.io/muslimKit/json/PostPrayer_azkar.json';
   static const String supabaseUrl = '';
   static const String supabaseAnonKey = '';
-  static final endPointGoogleMapsurl =
-      'https://maps.googleapis.com/maps/api/place/nearbysearch/json';
-  static final String googleApiKey = 'AIzaSyAST6--iNxDrqzA80FCBHcuvsogcLgGxkk';
+  static const geoapifyApiKey = String.fromEnvironment('GEOAPIFY_API_KEY');
+  static const List<String> overpassEndpoints = [
+    'https://overpass.openstreetmap.fr/api/interpreter',
+    'https://overpass-api.de/api/interpreter',
+  ];
   static const String hadithApiKey =
       r'$2y$10$gYajnvjKzd9WvoYtnoZRHKLnl8VNwoblO18BdFTsugLsqbWlMS';
 }

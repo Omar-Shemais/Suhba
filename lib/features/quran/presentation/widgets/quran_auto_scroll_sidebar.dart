@@ -9,11 +9,13 @@ import '../../data/helpers/quran_reading_mode_helper.dart';
 class QuranAutoScrollSidebar extends StatefulWidget {
   final ScrollController scrollController;
   final ValueChanged<bool>? onPlayStateChanged;
+  final bool floating;
 
   const QuranAutoScrollSidebar({
     super.key,
     required this.scrollController,
     this.onPlayStateChanged,
+    this.floating = true,
   });
 
   @override
@@ -110,36 +112,35 @@ class _QuranAutoScrollSidebarState extends State<QuranAutoScrollSidebar>
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Positioned(
-      left: 12.w, // على جانب الشاشة
-      bottom: 90.h,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeInOut,
-        decoration: BoxDecoration(
-          color: isDark
-              ? const Color(0xE61F1F1F)
-              : const Color(0xF2FFFFFF),
-          borderRadius: BorderRadius.circular(24.r),
-          border: Border.all(
-            color: _isPlaying
-                ? AppColors.goldenPrimary
-                : (isDark ? Colors.white12 : Colors.black12),
-            width: 1.5,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: _isPlaying
-                  ? AppColors.goldenPrimary.withOpacity(0.3)
-                  : Colors.black.withOpacity(0.18),
-              blurRadius: 14,
-              offset: const Offset(0, 4),
-            ),
-          ],
+    final controls = AnimatedContainer(
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeInOut,
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xE61F1F1F) : const Color(0xF2FFFFFF),
+        borderRadius: BorderRadius.circular(24.r),
+        border: Border.all(
+          color: _isPlaying
+              ? AppColors.goldenPrimary
+              : (isDark ? Colors.white12 : Colors.black12),
+          width: 1.5,
         ),
-        child: _isExpanded ? _buildExpandedPanel(isDark) : _buildCollapsedPill(isDark),
+        boxShadow: [
+          BoxShadow(
+            color: _isPlaying
+                ? AppColors.goldenPrimary.withOpacity(0.3)
+                : Colors.black.withOpacity(0.18),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
+      child: _isExpanded
+          ? _buildExpandedPanel(isDark)
+          : _buildCollapsedPill(isDark),
     );
+    return widget.floating
+        ? Positioned(left: 12.w, bottom: 90.h, child: controls)
+        : controls;
   }
 
   // وضع الشريط المصغر (Floating Pill)
@@ -163,20 +164,26 @@ class _QuranAutoScrollSidebarState extends State<QuranAutoScrollSidebar>
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: const LinearGradient(
-                        colors: [AppColors.goldenPrimary, AppColors.goldenSecondary],
+                        colors: [
+                          AppColors.goldenPrimary,
+                          AppColors.goldenSecondary,
+                        ],
                       ),
                       boxShadow: _isPlaying
                           ? [
                               BoxShadow(
-                                color: AppColors.goldenPrimary
-                                    .withOpacity(0.4 + 0.3 * _pulseController.value),
+                                color: AppColors.goldenPrimary.withOpacity(
+                                  0.4 + 0.3 * _pulseController.value,
+                                ),
                                 blurRadius: 8 + 4 * _pulseController.value,
                               ),
                             ]
                           : null,
                     ),
                     child: Icon(
-                      _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      _isPlaying
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
                       color: Colors.white,
                       size: 20.sp,
                     ),
@@ -267,7 +274,10 @@ class _QuranAutoScrollSidebarState extends State<QuranAutoScrollSidebar>
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     gradient: const LinearGradient(
-                      colors: [AppColors.goldenPrimary, AppColors.goldenSecondary],
+                      colors: [
+                        AppColors.goldenPrimary,
+                        AppColors.goldenSecondary,
+                      ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
@@ -296,7 +306,9 @@ class _QuranAutoScrollSidebarState extends State<QuranAutoScrollSidebar>
             style: TextStyle(
               fontSize: 11.sp,
               fontWeight: FontWeight.w600,
-              color: _isPlaying ? AppColors.goldenPrimary : (isDark ? Colors.white70 : Colors.black54),
+              color: _isPlaying
+                  ? AppColors.goldenPrimary
+                  : (isDark ? Colors.white70 : Colors.black54),
             ),
           ),
           SizedBox(height: 12.h),
@@ -305,7 +317,9 @@ class _QuranAutoScrollSidebarState extends State<QuranAutoScrollSidebar>
           Container(
             padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 4.h),
             decoration: BoxDecoration(
-              color: isDark ? Colors.white.withOpacity(0.06) : Colors.black.withOpacity(0.04),
+              color: isDark
+                  ? Colors.white.withOpacity(0.06)
+                  : Colors.black.withOpacity(0.04),
               borderRadius: BorderRadius.circular(14.r),
             ),
             child: Row(

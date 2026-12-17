@@ -1,11 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import '../../../../core/routes/app_router.dart';
+import '../../../../core/services/timezone_service.dart';
 import '../../prayer_times/data/models/prayer_times_model.dart';
 import '../presentation/pages/morning_azkar.dart';
 import '../presentation/pages/evening_azkar_screen.dart';
@@ -44,24 +43,20 @@ class AzkarNotificationService {
   static const int defaultEveningMinute = 0;
 
   bool _isInitialized = false;
+  Future<void>? _initializationFuture;
 
-  /// تهيئة خدمة إشعارات الأذكار
-  Future<void> initialize() async {
-    if (_isInitialized) return;
+  /// تهيئة خدمة إشعارات الأذكار (مشتركة بين كل المستدعين)
+  Future<void> initialize() {
+    if (_isInitialized) return Future.value();
+    return _initializationFuture ??= _performInitialize();
+  }
 
+  Future<void> _performInitialize() async {
     try {
       debugPrint('🌙 [AzkarNotificationService] بدء تهيئة خدمة الإشعارات...');
 
-      // 1. تهيئة المناطق الزمنية
-      tz.initializeTimeZones();
-      try {
-        final currentTimeZone = await FlutterTimezone.getLocalTimezone();
-        tz.setLocalLocation(tz.getLocation(currentTimeZone.identifier));
-      } catch (_) {
-        try {
-          tz.setLocalLocation(tz.getLocation('Africa/Cairo'));
-        } catch (_) {}
-      }
+      // 1. تهيئة المناطق الزمنية (مشتركة مع خدمة إشعارات الصلاة)
+      await TimezoneService.ensureInitialized();
 
       // 2. إعداد قناة الأندرويد المخصصة للأذكار
       const androidChannel = AndroidNotificationChannel(
@@ -113,6 +108,8 @@ class AzkarNotificationService {
       debugPrint('✅ [AzkarNotificationService] تم تهيئة الإشعارات بنجاح');
     } catch (e) {
       debugPrint('❌ [AzkarNotificationService] خطأ في التهيئة: $e');
+    } finally {
+      _initializationFuture = null;
     }
   }
 
@@ -228,12 +225,7 @@ class AzkarNotificationService {
     try {
       location = tz.local;
     } catch (_) {
-      try {
-        tz.initializeTimeZones();
-        location = tz.getLocation('Africa/Cairo');
-      } catch (_) {
-        location = tz.UTC;
-      }
+      location = tz.UTC;
     }
 
     final tz.TZDateTime now = tz.TZDateTime.now(location);

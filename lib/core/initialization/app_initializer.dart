@@ -1,25 +1,37 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:islamic_app/core/services/azan_notification_service.dart';
+import 'package:islamic_app/core/services/location_service.dart';
+import 'package:islamic_app/core/services/timezone_service.dart';
 import '../../firebase_options.dart';
 import '../utils/cache_helper.dart';
 import '../utils/service_locator.dart';
 import '../constants/storage_constants.dart';
 import '../network/supabase_client.dart';
-import '../../features/community/community_injector.dart';
 import '../../features/azkar/data/repositories/azkar_repo.dart';
 import '../../features/azkar/services/azkar_notification_service.dart';
+import '../../features/community/community_injector.dart';
+import '../../features/notification/data/services/notifications_feed_service.dart';
+import '../../features/prayer_times/data/repositories/prayer_repository.dart';
+import '../../features/quran/data/helpers/last_read_storage.dart';
 
 class AppInitializer {
   AppInitializer._();
 
   static bool _isInitialized = false;
+  static bool _backgroundStarted = false;
   static Future<void>? _initFuture;
 
   static bool get isInitialized => _isInitialized;
 
+  /// تهيئة سريعة للمكونات المحلية فقط (SharedPreferences + Hive + DI).
+  ///
+  /// كل الخدمات التي تحتاج إنترنت (Firebase / Supabase) أو التي قد تستغرق
+  /// وقتاً (الإشعارات / تحميل الأذكار) تعمل في الخلفية ولا تعيق ظهور الواجهة.
   static Future<void> initialize() {
     _initFuture ??= _performInitialization();
     return _initFuture!;
@@ -28,154 +40,180 @@ class AppInitializer {
   static Future<void> _performInitialization() async {
     if (_isInitialized) return;
 
-    debugPrint('🚀 [AppInit] Starting deferred initialization...');
+    debugPrint('🚀 [AppInit] Local-first initialization...');
     final stopwatch = Stopwatch()..start();
 
-    // 🛡️ GLOBAL SAFETY NET
+    SharedPreferences? prefs;
     try {
-      // ⏳ Phase 1: Critical Sesrvices (w/ Timeout)
-      // We wrap this in its own try/catch so if it fails, we STILL try Phase 2
+      // 1. SharedPreferences
       try {
-        await _initializePhase1().timeout(const Duration(seconds: 5));
+        prefs = await SharedPreferences.getInstance();
+        if (!getIt.isRegistered<SharedPreferences>()) {
+          getIt.registerSingleton<SharedPreferences>(prefs);
+        }
       } catch (e) {
-        debugPrint('⚠️ [AppInit] Phase 1 (Services) failed or timed out: $e');
-        // Continue to Phase 2 because we need ServiceLocator for the app to function at all
+        debugPrint('⚠️ [AppInit] SharedPreferences init error: $e');
       }
 
-      // ⏳ Phase 2: Dependency Injection (CRITICAL)
-      // If this fails, the app is likely dead, but we catch it to log.
+      // 2. Hive / Local Cache
+      // نفتح صندوق المستخدم فقط الآن (صغير جداً)؛ صناديق الإعدادات والقرآن
+      // تُفتح عند الحاجة الفعلية حتى لا نقرأ ملفات كبيرة (مثل كاش المصحف)
+      // أثناء الإقلاع فتثقل بدء تشغيل الرئيسية.
       try {
-        await _initializePhase2();
+        await CacheHelper.init();
+        await CacheHelper.openBox(StorageConstants.userBoxName);
       } catch (e) {
-        debugPrint('❌ [AppInit] Phase 2 (DI) failed: $e');
-        // This is fatal for the UI, but we don't rethrow to avoid crashing to OS home
+        debugPrint('⚠️ [AppInit] Hive init failed: $e');
       }
 
-      // ⏳ Phase 3: Optional Services
+      // 3. Dependency Injection (ضروري للواجهة)
       try {
-        await _initializePhase3().timeout(const Duration(seconds: 3));
+        setupServiceLocator();
       } catch (e) {
-        debugPrint('⚠️ [AppInit] Phase 3 (Optional) failed: $e');
+        debugPrint('❌ [AppInit] Service locator failed: $e');
       }
 
-      // 🏃 Phase 4: Background (Fire and forget)
-      _initializePhase4();
+      // 4. Timeago locale (محلي وسريع)
+      try {
+        timeago.setLocaleMessages('ar', timeago.ArMessages());
+      } catch (_) {}
+
+      // 5. تحميل كاش الرئيسية الصغير في الذاكرة بشكل متزامن (بدون أي عمل
+      //    شبكي أو قراءة إضافية من القرص): الموقع المحفوظ/الاحتياطي +
+      //    مواقيت اليوم + آخر قراءة + عدّاد التنبيهات، حتى تُرسم الرئيسية
+      //    من الذاكرة مباشرة دون شاشة تحميل أو وميض.
+      if (prefs != null) {
+        try {
+          LocationService.preloadSavedLocation(prefs);
+        } catch (_) {}
+        try {
+          LastReadManager.preloadFromPrefs(prefs);
+        } catch (_) {}
+        try {
+          NotificationsFeedService.preloadAlertsCount(prefs);
+        } catch (_) {}
+        try {
+          getIt<PrayerRepository>().preloadCachedPrayerTimes(prefs);
+        } catch (_) {}
+      } else {
+        try {
+          await LastReadManager.getLastRead();
+        } catch (_) {}
+        try {
+          await NotificationsFeedService.getAlertsCount();
+        } catch (_) {}
+        try {
+          await getIt<PrayerRepository>().getCachedPrayerTimes();
+        } catch (_) {}
+      }
 
       _isInitialized = true;
       stopwatch.stop();
       debugPrint(
-        '✅ [AppInit] Complete! Total time: ${stopwatch.elapsedMilliseconds}ms',
+        '✅ [AppInit] Local init done in ${stopwatch.elapsedMilliseconds}ms',
       );
     } catch (e, stackTrace) {
-      // This catches anything unexpected in the overall flow
-      debugPrint('❌ [AppInit] Unexpected fatal error: $e');
-      debugPrint('Stack trace: $stackTrace');
+      debugPrint('❌ [AppInit] Unexpected local init error: $e');
+      debugPrint('$stackTrace');
+      // نعتبر التهيئة منتهية حتى لا يظل التطبيق عالقاً على شاشة الانتظار.
+      _isInitialized = true;
     }
   }
 
-  /// Phase 1: Critical Services
-  static Future<void> _initializePhase1() async {
-    debugPrint('📦 [AppInit] Phase 1: Critical services...');
+  /// بدء المهام الخلفية الثقيلة بعد ظهور الرئيسية والاستقرار.
+  ///
+  /// لا نستدعيها أثناء الإقلاع أو شاشة البداية؛ بل بعد أول إطار للرئيسية
+  /// مع مهلة قصيرة، ثم ننفذها بالتتابع وبفواصل زمنية حتى لا يحدث تقطيع
+  /// أثناء أول رسم أو أول تمرير للمستخدم.
+  static void startBackgroundServices() {
+    if (_backgroundStarted) return;
+    _backgroundStarted = true;
+    unawaited(_runBackgroundServices());
+  }
 
-    // 1. SharedPreferences (Fast & usually safe, do first)
+  static Future<void> _runBackgroundServices() async {
+    await Future<void>.delayed(const Duration(milliseconds: 1800));
+
+    await _runSafely('timezone', () async {
+      await TimezoneService.ensureInitialized();
+    });
+    await _runSafely(
+      'prayer notifications',
+      () => AzanNotificationService().initialize(),
+      400,
+    );
+
+    await _runSafely('azkar preload', () => AzkarRepo.preloadAllAzkar(), 500);
+
+    await _runSafely(
+      'azkar notifications',
+      () => AzkarNotificationService().initialize(),
+      500,
+    );
+
+    await _runSafely(
+      'firebase',
+      _initializeFirebaseInBackground,
+      600,
+    );
+
+    await _runSafely(
+      'supabase',
+      _initializeSupabaseInBackground,
+      800,
+    );
+  }
+
+  static Future<void> _runSafely(
+    String name,
+    Future<void> Function() action, [
+    int gapMs = 0,
+  ]) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      if (!getIt.isRegistered<SharedPreferences>()) {
-        getIt.registerSingleton<SharedPreferences>(prefs);
-      }
-      debugPrint('✅ [AppInit] SharedPreferences initialized');
+      debugPrint('📦 [AppInit] Starting $name...');
+      await action();
     } catch (e) {
-      debugPrint('⚠️ [AppInit] SharedPreferences init error: $e');
+      debugPrint('⚠️ [AppInit] $name failed (non-critical): $e');
     }
-
-    // 2. Hive / Local Cache (CRITICAL: must be opened before Phase 2 DI)
-    try {
-      await CacheHelper.init();
-      await CacheHelper.openBox(StorageConstants.userBoxName);
-      await CacheHelper.openBox(StorageConstants.settingsBoxName);
-      await CacheHelper.openBox(StorageConstants.quranBoxName);
-      debugPrint('✅ [AppInit] Hive initialized');
-    } catch (e) {
-      debugPrint('⚠️ [AppInit] Hive init failed: $e');
+    if (gapMs > 0) {
+      await Future<void>.delayed(Duration(milliseconds: gapMs));
     }
+  }
 
-    // 3. Firebase (Restores persistent auth credentials)
+  static Future<void> _initializeFirebaseInBackground() async {
     try {
       if (Firebase.apps.isEmpty) {
         await Firebase.initializeApp(
           options: DefaultFirebaseOptions.currentPlatform,
-        );
+        ).timeout(const Duration(seconds: 8));
         debugPrint('✅ [AppInit] Firebase initialized');
       } else {
         debugPrint('ℹ️ [AppInit] Firebase already initialized');
       }
     } catch (e) {
-      debugPrint('⚠️ [AppInit] Firebase init error: $e');
-    }
-
-    // 4. Notifications (Non-blocking: permissions shouldn't block the phase 1 timeout)
-    try {
-      final notificationService = AzanNotificationService();
-      notificationService.initialize().catchError((e) {
-        debugPrint('⚠️ [AppInit] Notification init failed: $e');
-      });
-      final azkarNotificationService = AzkarNotificationService();
-      azkarNotificationService.initialize().catchError((e) {
-        debugPrint('⚠️ [AppInit] Azkar notification init failed: $e');
-      });
-      debugPrint('✅ [AppInit] Notifications triggered');
-    } catch (e) {
-      debugPrint('⚠️ [AppInit] Notification init error: $e');
+      debugPrint('⚠️ [AppInit] Firebase init error (non-critical): $e');
     }
   }
 
-  /// Phase 2: Dependency Injection Setup
-  static Future<void> _initializePhase2() async {
-    debugPrint('📦 [AppInit] Phase 2: Dependency injection...');
-    // This MUST run for the app to work.
+  static Future<void> _initializeSupabaseInBackground() async {
+    if (SupabaseClientWrapper.isInitialized) return;
     try {
-      setupServiceLocator();
-      debugPrint('✅ [AppInit] Service locator configured');
-    } catch (e) {
-      debugPrint('❌ [AppInit] Service locator FAILED: $e');
-      rethrow; // Re-throw to signal critical failure if needed
-    }
-  }
-
-  /// Phase 3: Optional Services
-  static Future<void> _initializePhase3() async {
-    debugPrint('📦 [AppInit] Phase 3: Optional services...');
-
-    // Supabase
-    try {
-      await SupabaseClientWrapper.init();
-      setupCommunityInjector();
+      await SupabaseClientWrapper.init().timeout(const Duration(seconds: 8));
+      try {
+        setupCommunityInjector();
+      } catch (e) {
+        debugPrint('⚠️ [AppInit] Community injector error: $e');
+      }
       debugPrint('✅ [AppInit] Supabase & Community initialized');
     } catch (e) {
       debugPrint('⚠️ [AppInit] Supabase failed (non-critical): $e');
     }
-
-    // Timeago
-    try {
-      timeago.setLocaleMessages('ar', timeago.ArMessages());
-    } catch (_) {}
-  }
-
-  /// Phase 4: Background Preloading
-  static void _initializePhase4() {
-    debugPrint('📦 [AppInit] Phase 4: Background preload...');
-    AzkarRepo.preloadAllAzkar()
-        .then((_) {
-          debugPrint('✅ [AppInit] All Azkar preloaded');
-        })
-        .catchError((e) {
-          debugPrint('⚠️ [AppInit] Azkar preload failed: $e');
-        });
   }
 
   @visibleForTesting
   static void reset() {
     _isInitialized = false;
+    _backgroundStarted = false;
     _initFuture = null;
   }
 }

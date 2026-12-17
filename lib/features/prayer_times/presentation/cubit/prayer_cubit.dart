@@ -1,10 +1,16 @@
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/timezone.dart' as tz;
 import '../../data/models/prayer_times_model.dart';
 import '../../data/repositories/prayer_repository.dart';
 import 'package:islamic_app/core/services/location_service.dart';
+import 'package:islamic_app/core/network/connectivity_helper.dart';
+import 'package:islamic_app/core/utils/local_prayer_times.dart';
 import 'package:islamic_app/core/services/azan_notification_service.dart';
+import 'package:islamic_app/core/services/notification_settings_manager.dart';
+import 'package:islamic_app/core/services/timezone_service.dart';
 import 'package:islamic_app/features/azkar/services/azkar_notification_service.dart';
 
 part 'prayer_state.dart';
@@ -14,17 +20,63 @@ class PrayerCubit extends Cubit<PrayerState> {
   final LocationService locationService = LocationService();
   final AzanNotificationService notificationService = AzanNotificationService();
 
+  late final AppLifecycleListener _lifecycle;
   Timer? _updateTimer;
-  Timer? _countdownTimer;
+  Timer? _locationTimer;
+  Timer? _scheduleDebounceTimer;
+  Timer? _networkSyncTimer;
   String _currentCity = 'Mansoura';
   String _currentCountry = 'Egypt';
   double? _currentLatitude;
   double? _currentLongitude;
 
   PrayerLoaded? _lastSuccessfulState;
+  int _prayerScheduleRevision = 0;
+  Future<void> _pendingPrayerSchedule = Future<void>.value();
 
   PrayerCubit(this.repository) : super(PrayerInitial()) {
+    _lifecycle = AppLifecycleListener(onResume: _refreshPrayerScheduleOnResume);
+    // نعرض الكاش المحفوظ لليوم فوراً وبشكل متزامن قبل أي انتظار، فلا تظهر
+    // شاشة تحميل ولا وميض عند فتح الرئيسية.
+    _seedFromMemoryCache();
     _initializeServices();
+  }
+
+  void _seedFromMemoryCache() {
+    final cached = repository.getCachedPrayerTimesSync();
+    if (cached == null) return;
+    final location =
+        LocationService.cachedSavedLocation ??
+        LocationService.cachedFallbackLocation;
+    if (location == null) return;
+    final lat = location['latitude'];
+    final lng = location['longitude'];
+    if (lat is! num || lng is! num) return;
+    _currentCity = (location['city'] as String?) ?? _currentCity;
+    _currentCountry = (location['country'] as String?) ?? _currentCountry;
+    _currentLatitude = lat.toDouble();
+    _currentLongitude = lng.toDouble();
+    _emitLoaded(cached);
+  }
+
+  bool _isSamePrayerModel(PrayerTimesModel a, PrayerTimesModel b) {
+    return a.fajr == b.fajr &&
+        a.sunrise == b.sunrise &&
+        a.dhuhr == b.dhuhr &&
+        a.asr == b.asr &&
+        a.maghrib == b.maghrib &&
+        a.isha == b.isha &&
+        (a.prayerDate ?? a.cachedDate) == (b.prayerDate ?? b.cachedDate);
+  }
+
+  Future<void> _refreshPrayerScheduleOnResume() async {
+    final current = _lastSuccessfulState;
+    if (current == null || isClosed) return;
+    if (current.prayerTimes.isValidForToday()) {
+      await _schedulePrayerNotifications(current.prayerTimes);
+    } else {
+      await loadPrayerTimes(silentUpdate: true);
+    }
   }
 
   /// تهيئة الخدمات
@@ -32,67 +84,19 @@ class PrayerCubit extends Cubit<PrayerState> {
     try {
       debugPrint('🚀 بدء تهيئة خدمات الصلاة...');
 
-      // ✅ تهيئة خدمة الإشعارات
-      await notificationService.initialize();
-      debugPrint('✅ تم تهيئة خدمة الإشعارات');
-
-      // ✅ جلب مواقيت الصلاة
+      // ✅ جلب مواقيت الصلاة (كاش محلي فوراً ثم شبكة/حساب محلي).
+      // تهيئة الإشعارات تتم لاحقاً في الخلفية ضمن جدولة التنبيهات حتى لا
+      // تتنافس مع بناء الواجهة الأولى.
       await loadPrayerTimes();
 
       // ✅ بدء المؤقتات
       _startAutoUpdateTimer();
-      _startCountdownTimer();
 
       debugPrint('✅ تم تهيئة جميع الخدمات بنجاح');
     } catch (e) {
       debugPrint('❌ خطأ في تهيئة الخدمات: $e');
       emit(PrayerError('فشل تهيئة الخدمات. حاول مرة أخرى.'));
     }
-  }
-
-  /// بدء العداد التنازلي (كل ثانية)
-  void _startCountdownTimer() {
-    _countdownTimer?.cancel();
-    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (state is PrayerLoaded) {
-        final currentState = state as PrayerLoaded;
-        emit(
-          PrayerLoaded(
-            prayerTimes: currentState.prayerTimes,
-            prayers: _getPrayerList(currentState.prayerTimes),
-            nextPrayer: currentState.nextPrayer,
-            city: _currentCity,
-            country: _currentCountry,
-          ),
-        );
-      } else if (state is PrayerRefreshing) {
-        final refreshState = state as PrayerRefreshing;
-        emit(
-          PrayerRefreshing(
-            PrayerLoaded(
-              prayerTimes: refreshState.currentData.prayerTimes,
-              prayers: _getPrayerList(refreshState.currentData.prayerTimes),
-              nextPrayer: refreshState.currentData.nextPrayer,
-              city: _currentCity,
-              country: _currentCountry,
-            ),
-          ),
-        );
-      } else if (state is PrayerLocationLoading) {
-        final locationState = state as PrayerLocationLoading;
-        emit(
-          PrayerLocationLoading(
-            PrayerLoaded(
-              prayerTimes: locationState.currentData.prayerTimes,
-              prayers: _getPrayerList(locationState.currentData.prayerTimes),
-              nextPrayer: locationState.currentData.nextPrayer,
-              city: _currentCity,
-              country: _currentCountry,
-            ),
-          ),
-        );
-      }
-    });
   }
 
   /// بدء التحديث التلقائي
@@ -105,7 +109,8 @@ class PrayerCubit extends Cubit<PrayerState> {
     });
 
     // ✅ فحص الموقع كل 12 ساعة
-    Timer.periodic(const Duration(hours: 12), (timer) async {
+    _locationTimer?.cancel();
+    _locationTimer = Timer.periodic(const Duration(hours: 12), (timer) async {
       await _checkAndUpdateLocation();
     });
   }
@@ -192,106 +197,93 @@ class PrayerCubit extends Cubit<PrayerState> {
     double? latitude,
     double? longitude,
     bool silentUpdate = false,
+    bool forceRefresh = false,
   }) async {
     try {
-      if (!silentUpdate) {
+      if (!silentUpdate && _lastSuccessfulState == null) {
         emit(PrayerLoading());
       }
 
       debugPrint('📖 جلب مواقيت الصلاة...');
 
+      final hasExplicitLocation = latitude != null && longitude != null;
       // ✅ جلب الموقع إذا لم يكن موجوداً
-      if (latitude == null || longitude == null) {
+      if (!hasExplicitLocation) {
         final savedLocation = await locationService.getSavedLocation();
-        if (savedLocation != null) {
-          _currentCity = savedLocation['city'];
-          _currentCountry = savedLocation['country'];
-          latitude = savedLocation['latitude'];
-          longitude = savedLocation['longitude'];
+        final savedLat = savedLocation?['latitude'];
+        final savedLng = savedLocation?['longitude'];
+        if (savedLocation != null && savedLat is num && savedLng is num) {
+          _currentCity = (savedLocation['city'] as String?) ?? '';
+          _currentCountry = (savedLocation['country'] as String?) ?? '';
+          latitude = savedLat.toDouble();
+          longitude = savedLng.toDouble();
           debugPrint('📍 استخدام موقع محفوظ: $_currentCity');
         } else {
-          final currentLocation = await locationService.getCurrentLocation();
-          if (currentLocation != null) {
-            _currentCity = currentLocation['city'];
-            _currentCountry = currentLocation['country'];
-            latitude = currentLocation['latitude'];
-            longitude = currentLocation['longitude'];
-            debugPrint('📍 استخدام موقع حالي: $_currentCity');
-          } else {
-            // Default للمنصورة
-            _currentCity = 'Mansoura';
-            _currentCountry = 'Egypt';
-            latitude = 31.0409;
-            longitude = 31.3785;
-            debugPrint('📍 استخدام موقع افتراضي: $_currentCity');
-          }
+          // نستخدم موقع المنطقة الزمنية فوراً بدلاً من انتظار GPS/الأذونات
+          // حتى تعمل الواجهة بسرعة وبدون إنترنت من أول تشغيل.
+          final fallback = await locationService.getFallbackLocation();
+          _currentCity = fallback['city'] as String;
+          _currentCountry = fallback['country'] as String;
+          latitude = (fallback['latitude'] as num).toDouble();
+          longitude = (fallback['longitude'] as num).toDouble();
+          debugPrint('📍 استخدام موقع تقريبي حسب المنطقة الزمنية: $_currentCity');
         }
       }
 
       _currentLatitude = latitude;
       _currentLongitude = longitude;
 
-      // ✅ جلب من Cache أولاً
-      final cached = await repository.getCachedPrayerTimes();
+      // ✅ جلب من Cache أولاً (اليوم ثم جدول الشهر المحفوظ)
+      PrayerTimesModel? cached;
+      if (!hasExplicitLocation && !forceRefresh) {
+        cached = await repository.getCachedPrayerTimes();
+        if (cached == null) {
+          final now = DateTime.now();
+          final todayUtc = DateTime.utc(now.year, now.month, now.day);
+          final monthCached = await repository.getPrayerSchedule(
+            start: todayUtc,
+            days: 1,
+            allowNetwork: false,
+            latitude: latitude,
+            longitude: longitude,
+          );
+          if (monthCached.isNotEmpty) {
+            cached = monthCached.first;
+          }
+        }
+      }
       if (cached != null && cached.isValidForToday()) {
         debugPrint('💾 استخدام بيانات محفوظة');
-
-        final prayerList = _getPrayerList(cached);
-        final loadedState = PrayerLoaded(
-          prayerTimes: cached,
-          prayers: prayerList,
-          nextPrayer: _getNextPrayer(prayerList),
-          city: _currentCity,
-          country: _currentCountry,
-        );
-
-        _lastSuccessfulState = loadedState;
-        emit(loadedState);
-
-        // ✅ جدولة الإشعارات
-        await _schedulePrayerNotifications(cached);
+        final current = _lastSuccessfulState?.prayerTimes;
+        if (current == null || !_isSamePrayerModel(current, cached)) {
+          _emitLoaded(cached);
+        }
         return;
       }
 
-      // ✅ جلب من API
-      debugPrint('🌐 جلب من API...');
-      final result = await repository.getPrayerTimes(
+      // ✅ بديل فوري: حساب المواقيت محلياً وعرضها مباشرة حتى قبل جلب الشبكة
+      // أو عند عدم توفر إنترنت، فلا تبقى الواجهة عالقة على التحميل.
+      final prefs = await SharedPreferences.getInstance();
+      final method = prefs.getInt('prayer_calculation_method_id') ?? 5;
+      final localModel = LocalPrayerTimes.compute(
         latitude: latitude,
         longitude: longitude,
+        date: DateTime.now(),
+        method: method,
       );
+      debugPrint('🧮 عرض حساب مواقيت الصلاة المحلي فوراً');
+      unawaited(repository.cachePrayerTimes(localModel));
+      _emitLoaded(localModel);
 
-      result.fold(
-        (error) {
-          debugPrint('❌ خطأ في جلب البيانات: $error');
-          if (_lastSuccessfulState != null) {
-            emit(
-              PrayerError(
-                'لا يوجد اتصال بالإنترنت',
-                lastSuccessfulState: _lastSuccessfulState,
-              ),
-            );
-          } else {
-            emit(PrayerError('لا يوجد اتصال بالإنترنت. حاول مرة أخرى.'));
-          }
-        },
-        (prayerTimes) async {
-          debugPrint('✅ تم جلب مواقيت الصلاة بنجاح');
-
-          final prayerList = _getPrayerList(prayerTimes);
-          final loadedState = PrayerLoaded(
-            prayerTimes: prayerTimes,
-            prayers: prayerList,
-            nextPrayer: _getNextPrayer(prayerList),
-            city: _currentCity,
-            country: _currentCountry,
-          );
-
-          _lastSuccessfulState = loadedState;
-          emit(loadedState);
-
-          // ✅ جدولة الإشعارات
-          await _schedulePrayerNotifications(prayerTimes);
-        },
+      // ✅ جلب من API في الخلفية لتحديث المواقيت، لكن ليس أثناء أول إطار
+      // للرئيسية: عند أول تشغيل نؤجله قليلاً حتى لا يتنافس فحص الاتصال
+      // وطلب الشبكة وتحليل الرد مع بناء الواجهة والتمرير.
+      _scheduleNetworkPrayerRefresh(
+        latitude: latitude,
+        longitude: longitude,
+        delay: (hasExplicitLocation || forceRefresh)
+            ? Duration.zero
+            : const Duration(milliseconds: 4500),
       );
     } catch (e) {
       debugPrint('❌ خطأ غير متوقع: $e');
@@ -303,31 +295,147 @@ class PrayerCubit extends Cubit<PrayerState> {
     }
   }
 
+  void _scheduleNetworkPrayerRefresh({
+    required double latitude,
+    required double longitude,
+    required Duration delay,
+  }) {
+    _networkSyncTimer?.cancel();
+    _networkSyncTimer = Timer(delay, () {
+      if (isClosed) return;
+      unawaited(_fetchPrayerTimesFromNetwork(latitude, longitude));
+    });
+  }
+
+  Future<void> _fetchPrayerTimesFromNetwork(
+    double latitude,
+    double longitude,
+  ) async {
+    try {
+      var connected = true;
+      try {
+        connected = await ConnectivityHelper().checkConnected();
+      } catch (_) {}
+      if (isClosed) return;
+      if (!connected) {
+        debugPrint('📴 لا يوجد اتصال — تم استخدام الحساب المحلي');
+        return;
+      }
+
+      debugPrint('🌐 جلب من API...');
+      final result = await repository.getPrayerTimes(
+        latitude: latitude,
+        longitude: longitude,
+      );
+
+      await result.fold<Future<void>>(
+        (error) async {
+          debugPrint('⚠️ تعذر التحديث من الشبكة، نستمر بالحساب المحلي: $error');
+        },
+        (prayerTimes) async {
+          if (isClosed) return;
+          debugPrint('✅ تم جلب مواقيت الصلاة بنجاح');
+          _emitLoaded(prayerTimes);
+        },
+      );
+    } catch (e) {
+      debugPrint('⚠️ تعذر تحديث المواقيت من الشبكة: $e');
+    }
+  }
+
+  void _emitLoaded(PrayerTimesModel model) {
+    if (isClosed) return;
+    final prayerList = _getPrayerList(model);
+    final loadedState = PrayerLoaded(
+      prayerTimes: model,
+      prayers: prayerList,
+      nextPrayer: _getNextPrayer(prayerList),
+      city: _currentCity,
+      country: _currentCountry,
+    );
+
+    _lastSuccessfulState = loadedState;
+    emit(loadedState);
+
+    // جدولة الإشعارات لا تعيق عرض المواقيت، ونؤجلها قليلاً بعد أول إطار
+    // حتى لا تتنافس مع بناء الرئيسية وأول تمرير.
+    _scheduleNotificationsDebounced(model);
+  }
+
+  void _scheduleNotificationsDebounced(PrayerTimesModel model) {
+    _scheduleDebounceTimer?.cancel();
+    _scheduleDebounceTimer = Timer(const Duration(milliseconds: 3200), () {
+      if (isClosed) return;
+      unawaited(_schedulePrayerNotifications(model));
+    });
+  }
+
   /// جدولة إشعارات الصلاة
   Future<void> _schedulePrayerNotifications(PrayerTimesModel model) async {
+    final revision = ++_prayerScheduleRevision;
     try {
+      await TimezoneService.ensureInitialized();
       debugPrint('🔔 بدء جدولة إشعارات الصلاة...');
 
-      final times = {
-        'fajr': model.fajr,
-        'dhuhr': model.dhuhr,
-        'asr': model.asr,
-        'maghrib': model.maghrib,
-        'isha': model.isha,
-      };
+      final date = model.prayerDate ?? model.cachedDate;
+      final zone = tz.timeZoneDatabase.locations[model.timeZone];
+      final now = DateTime.now();
+      final localNow = zone == null ? now : tz.TZDateTime.from(now, zone);
+      final start = DateTime.utc(localNow.year, localNow.month, localNow.day);
+      final latitude = _currentLatitude;
+      final longitude = _currentLongitude;
+      final prefs = await SharedPreferences.getInstance();
+      final method = prefs.getInt('prayer_calculation_method_id') ?? 5;
+      var connected = true;
+      try {
+        connected = await ConnectivityHelper().checkConnected();
+      } catch (_) {}
+      var calendar = await repository.getPrayerSchedule(
+        latitude: latitude,
+        longitude: longitude,
+        start: start,
+        days: NotificationSettingsManager.prayerScheduleDays,
+        allowNetwork: connected,
+      );
+      final modelDay = DateTime.utc(date.year, date.month, date.day);
+      // عند عدم توفر جدول محفوظ/شبكة نجهّز جدول الأيام القادمة محلياً حتى
+      // تعمل إشعارات الأذان دون إنترنت.
+      if (calendar.isEmpty && latitude != null && longitude != null) {
+        calendar = [
+          for (var i = 0; i < NotificationSettingsManager.prayerScheduleDays; i++)
+            LocalPrayerTimes.compute(
+              latitude: latitude,
+              longitude: longitude,
+              date: DateTime(start.year, start.month, start.day + i),
+              method: method,
+            ),
+        ];
+      }
+      final dates = [
+        if (modelDay == start &&
+            !calendar.any((day) => day.prayerDate == start))
+          model,
+        ...calendar,
+      ];
+      if (dates.isEmpty) return;
 
-      debugPrint('🕐 أوقات الصلاة:');
-      times.forEach((key, value) {
-        debugPrint('   $key: $value');
-      });
+      _pendingPrayerSchedule = _pendingPrayerSchedule
+          .then((_) async {
+            if (isClosed || revision != _prayerScheduleRevision) return;
 
-      await notificationService.schedulePrayerNotifications(times);
-      // ✅ مزامنة مواعيد أذكار الصباح والمساء تلقائياً مع الشروق والغروب وفجر وعصر اليوم
-      await AzkarNotificationService().syncWithPrayerTimes(model);
+            await notificationService.initialize();
+            if (isClosed || revision != _prayerScheduleRevision) return;
 
-      // ✅ التحقق من الإشعارات المجدولة
-      final pending = await notificationService.getPendingNotifications();
-      debugPrint('✅ تم جدولة ${pending.length} إشعارات بنجاح');
+            await notificationService.schedulePrayerNotifications(
+              dates,
+              scope: '$latitude,$longitude,$method,${model.timeZone}',
+            );
+            await AzkarNotificationService().syncWithPrayerTimes(model);
+          })
+          .catchError((Object error) {
+            debugPrint('❌ خطأ في تطبيق جدولة الصلاة: $error');
+          });
+      await _pendingPrayerSchedule;
     } catch (e) {
       debugPrint('❌ خطأ في جدولة الإشعارات: $e');
     }
@@ -347,8 +455,8 @@ class PrayerCubit extends Cubit<PrayerState> {
         longitude: _currentLongitude,
       );
 
-      result.fold(
-        (error) {
+      await result.fold<Future<void>>(
+        (error) async {
           if (_lastSuccessfulState != null) {
             emit(_lastSuccessfulState!);
           } else {
@@ -368,7 +476,7 @@ class PrayerCubit extends Cubit<PrayerState> {
           _lastSuccessfulState = loadedState;
           emit(loadedState);
 
-          await _schedulePrayerNotifications(prayerTimes);
+          _scheduleNotificationsDebounced(prayerTimes);
         },
       );
     } catch (e) {
@@ -479,30 +587,16 @@ class PrayerCubit extends Cubit<PrayerState> {
   }
 
   /// حساب الوقت المتبقي للصلاة التالية
-  String getTimeRemaining(String prayerTime) {
-    try {
-      final now = DateTime.now();
-      var prayerDateTime = _parseTimeString(prayerTime, now);
-
-      if (prayerDateTime.isBefore(now)) {
-        prayerDateTime = prayerDateTime.add(const Duration(days: 1));
-      }
-
-      final difference = prayerDateTime.difference(now);
-      final hours = difference.inHours;
-      final minutes = difference.inMinutes.remainder(60);
-      final seconds = difference.inSeconds.remainder(60);
-
-      return '${hours.toString().padLeft(2, '0')}:${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
-    } catch (e) {
-      return '00:00:00';
-    }
-  }
+  String getTimeRemaining(String prayerTime) =>
+      PrayerTimesModel.formatTimeRemaining(prayerTime);
 
   @override
   Future<void> close() {
+    _lifecycle.dispose();
+    _locationTimer?.cancel();
     _updateTimer?.cancel();
-    _countdownTimer?.cancel();
+    _scheduleDebounceTimer?.cancel();
+    _networkSyncTimer?.cancel();
     return super.close();
   }
 }

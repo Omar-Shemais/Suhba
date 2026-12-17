@@ -48,13 +48,13 @@ class _MyAppState extends State<MyApp> {
 
   /// Initialize app services after widget is mounted
   Future<void> _initializeApp() async {
-    // 1. Wait for AppInitializer (Notifications, Firebase, etc.)
-    // 🛡️ TIMEOUT SAFEGUARD: Don't wait more than 7 seconds on splash
+    // 1. تهيئة محلية سريعة فقط؛ Firebase/Supabase والإشعارات تعمل في الخلفية
     try {
-      await AppInitializer.initialize().timeout(const Duration(seconds: 7));
+      await AppInitializer.initialize().timeout(const Duration(seconds: 3));
     } catch (e) {
       debugPrint('⚠️ [MyApp] Init timed out or failed: $e');
     }
+    if (!mounted) return;
 
     // 2. Initialize UI dependencies (Router, Cubits)
     if (mounted) {
@@ -132,17 +132,26 @@ class _MyAppState extends State<MyApp> {
   Widget _buildFullApp(BuildContext context) {
     return MultiBlocProvider(
       providers: [
-        BlocProvider(create: (context) => getIt<AudioCubit>()),
+        // مشغّل الصوت والقبلة والإعدادات لا تحتاجها الرئيسية؛ نتركها lazy
+        // حتى لا تُنشئ مشغّلات صوت/قنوات أو تقرأ إعدادات أثناء الإقلاع.
+        BlocProvider(lazy: true, create: (context) => getIt<AudioCubit>()),
         BlocProvider(
           create: (context) =>
               ThemeCubit(initialTheme: widget.initialThemeMode),
         ),
-        BlocProvider(create: (context) => QiblaCubit(QiblaRepository())),
+        BlocProvider(
+          lazy: true,
+          create: (context) => QiblaCubit(QiblaRepository()),
+        ),
         BlocProvider.value(value: _authCubit!),
         BlocProvider(
-          create: (context) => getIt<PrayerCubit>()..loadPrayerTimes(),
+          // نجهّز مواقيت الصلاة أثناء شاشة البداية حتى تظهر الرئيسية مباشرة
+          // بالبيانات المحلية بدون انتظار أو شيمر تحميل.
+          lazy: false,
+          create: (context) => getIt<PrayerCubit>(),
         ),
         BlocProvider(
+          lazy: true,
           create: (context) => getIt<SettingsCubit>()..loadSettings(),
         ),
       ],

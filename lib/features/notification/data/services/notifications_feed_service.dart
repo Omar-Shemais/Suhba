@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:islamic_app/core/routes/app_routes.dart';
-import 'package:islamic_app/core/utils/service_locator.dart';
+import 'package:islamic_app/core/utils/hijri_date.dart';
 import 'package:islamic_app/features/khatmah/data/helpers/khatmah_manager.dart';
-import 'package:islamic_app/features/prayer_times/presentation/cubit/prayer_cubit.dart';
+import 'package:islamic_app/features/prayer_times/data/models/prayer_times_model.dart';
 import '../models/notification_item_model.dart';
 
 class NotificationsFeedService {
@@ -12,6 +12,37 @@ class NotificationsFeedService {
 
   /// منبه تفاعلي لإخطار واجهات التطبيق (شريط الرأس والصفحة) بأي تغير فوري في عدد الإشعارات غير المقروءة
   static final ValueNotifier<int> alertsCountNotifier = ValueNotifier<int>(0);
+
+  /// آخر قيمة محسوبة للعداد لعرضها فوراً في أول إطار للرئيسية.
+  static int? cachedAlertsCount;
+
+  /// تحميل عدّاد التنبيهات المحفوظ في الذاكرة بشكل متزامن أثناء الإقلاع
+  /// حتى يظهر شعار الجرس بالقيمة الصحيحة من أول إطار.
+  static void preloadAlertsCount(SharedPreferences prefs) {
+    try {
+      final now = DateTime.now();
+      final todayStr =
+          '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+      final savedDate = prefs.getString(_readDateKey);
+      Set<String> readIds;
+      if (savedDate != null && savedDate != todayStr) {
+        prefs.setString(_readDateKey, todayStr);
+        prefs.setStringList(_readKey, []);
+        readIds = {};
+      } else {
+        if (savedDate == null) {
+          prefs.setString(_readDateKey, todayStr);
+        }
+        readIds = (prefs.getStringList(_readKey) ?? []).toSet();
+      }
+      final count =
+          _priorityAlertIds.where((id) => !readIds.contains(id)).length;
+      cachedAlertsCount = count;
+      alertsCountNotifier.value = count;
+    } catch (_) {
+      // في حال فشل القراءة نترك القيمة الافتراضية.
+    }
+  }
 
   static const List<String> _hijriMonthsAr = [
     'المحرّم',
@@ -28,35 +59,8 @@ class NotificationsFeedService {
     'ذو الحجة',
   ];
 
-  // تحويل التاريخ الميلادي إلى التاريخ الهجري بدون إنترنت
-  static ({int year, int month, int day}) _getHijriDate(DateTime date) {
-    var y = date.year;
-    var m = date.month;
-    if (m <= 2) {
-      y -= 1;
-      m += 12;
-    }
-    final a = (y / 100).floor();
-    final b = 2 - a + (a / 4).floor();
-    final jd = (365.25 * (y + 4716)).floor() +
-        (30.6001 * (m + 1)).floor() +
-        date.day +
-        b -
-        1524;
-    var l = jd - 1948440 + 10632;
-    final n = ((l - 1) / 10631).floor();
-    l = l - 10631 * n + 354;
-    final j = ((10985 - l) / 5316).floor() * ((50 * l) / 17719).floor() +
-        (l / 5670).floor() * ((43 * l) / 15238).floor();
-    l = l -
-        ((30 - j) / 15).floor() * ((17719 * j) / 50).floor() -
-        (j / 16).floor() * ((15238 * j) / 43).floor() +
-        29;
-    final monthH = ((24 * l) / 709).floor();
-    final dayH = l - ((709 * monthH) / 24).floor();
-    final yearH = 30 * n + j - 30;
-    return (year: yearH, month: monthH, day: dayH);
-  }
+  static ({int year, int month, int day}) _getHijriDate(DateTime date) =>
+      HijriDate.fromGregorian(date);
 
   /// جلب معرّفات الإشعارات التي قرأها المستخدم اليوم
   static Future<Set<String>> getReadNotificationIds() async {
@@ -116,12 +120,15 @@ class NotificationsFeedService {
       final allIds = items.map((i) => i.id).toList();
       await prefs.setStringList(_readKey, allIds);
 
+      cachedAlertsCount = 0;
       alertsCountNotifier.value = 0;
     } catch (_) {}
   }
 
   /// جلب قائمة الإشعارات اليومية والتنبيهات المحدثة ديناميكياً بحسب اليوم والوقت وحالة القراءة
-  static Future<List<NotificationItemModel>> getNotifications() async {
+  static Future<List<NotificationItemModel>> getNotifications({
+    PrayerInfo? nextPrayer,
+  }) async {
     final now = DateTime.now();
     final hijri = _getHijriDate(now);
     final khatmah = await KhatmahManager.getActiveKhatmah();
@@ -275,16 +282,10 @@ class NotificationsFeedService {
     String prayerSubtitle = 'الصلاة راحة للقلوب وطمأنينة للنفوس.';
     String prayerTime = 'اليوم';
 
-    if (getIt.isRegistered<PrayerCubit>()) {
-      try {
-        final prayerState = getIt<PrayerCubit>().state;
-        if (prayerState is PrayerLoaded && prayerState.nextPrayer != null) {
-          final next = prayerState.nextPrayer!;
-          prayerSubtitle =
-              'الصلاة القادمة: صلاة ${next.name} (${next.time})، فحافظ عليها في وقتها.';
-          prayerTime = 'اليوم ${next.time}';
-        }
-      } catch (_) {}
+    if (nextPrayer != null) {
+      prayerSubtitle =
+          'الصلاة القادمة: صلاة ${nextPrayer.name} (${nextPrayer.time})، فحافظ عليها في وقتها.';
+      prayerTime = 'اليوم ${nextPrayer.time}';
     }
 
     list.add(
@@ -424,10 +425,20 @@ class NotificationsFeedService {
 
   /// عدد التنبيهات المهمة غير المقروءة التي تظهر في شارة الجرس
   /// يقل عند قراءة كل إشعار ويختفي عند تصفير العداد
+  static const List<String> _priorityAlertIds = [
+    'fasting_mon_thu',
+    'prayer_time',
+    'daily_wird',
+    'salawat',
+    'daily_suggestion',
+    'azkar_suggestion',
+  ];
+
   static Future<int> getAlertsCount() async {
-    final items = await getNotifications();
-    final count =
-        items.where((item) => item.isPriority && !item.isRead).length;
+    // حساب خفيف مباشر بدون بناء قائمة الإشعارات أو قراءة الختمة.
+    final readIds = await getReadNotificationIds();
+    final count = _priorityAlertIds.where((id) => !readIds.contains(id)).length;
+    cachedAlertsCount = count;
     alertsCountNotifier.value = count;
     return count;
   }

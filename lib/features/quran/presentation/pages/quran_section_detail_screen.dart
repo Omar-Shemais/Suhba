@@ -8,7 +8,6 @@ import 'package:islamic_app/core/utils/service_locator.dart';
 import '../../data/models/quran_models.dart';
 import '../../data/repositories/audio_repo.dart';
 import '../../data/repositories/quran_repo.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import '../cubit/audio_cubit.dart';
 import '../cubit/audio_state.dart';
@@ -161,7 +160,10 @@ class _QuranSectionViewBodyState extends State<_QuranSectionViewBody> {
               backgroundColor: Colors.transparent,
               elevation: 0,
               leading: IconButton(
-                icon: const Icon(Icons.arrow_back_ios_new_rounded),
+                icon: const Icon(
+                  Icons.arrow_back_ios_new_rounded,
+                  textDirection: TextDirection.ltr,
+                ),
                 onPressed: () {
                   context.read<AudioCubit>().stop();
                   Navigator.pop(context);
@@ -190,68 +192,78 @@ class _QuranSectionViewBodyState extends State<_QuranSectionViewBody> {
                 ? const Color(0xFF1E2125)
                 : const Color(0xFFFAF5ED),
             body: SafeArea(
-              child: Stack(
+              child: Column(
                 children: [
-                  Column(
-                    children: [
-                      // شريط الرأس الموحد
-                      _buildHeader(context, section, isDark),
+                  // شريط الرأس الموحد
+                  _buildHeader(context, section, isDark),
 
-                      // شريط تحديد نطاق الورد من سورة كذا إلى سورة كذا
-                      Container(
-                        width: double.infinity,
-                        margin: EdgeInsets.symmetric(horizontal: 16.w, vertical: 4.h),
-                        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 7.h),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF143427).withValues(alpha: isDark ? 0.25 : 0.08),
-                          borderRadius: BorderRadius.circular(12.r),
-                          border: Border.all(
-                            color: const Color(0xFF143427).withValues(alpha: 0.2),
-                            width: 1,
+                  // شريط تحديد نطاق الورد من سورة كذا إلى سورة كذا
+                  Container(
+                    width: double.infinity,
+                    margin: EdgeInsets.symmetric(
+                      horizontal: 16.w,
+                      vertical: 4.h,
+                    ),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 14.w,
+                      vertical: 7.h,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(
+                        0xFF143427,
+                      ).withValues(alpha: isDark ? 0.25 : 0.08),
+                      borderRadius: BorderRadius.circular(12.r),
+                      border: Border.all(
+                        color: const Color(0xFF143427).withValues(alpha: 0.2),
+                        width: 1,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.menu_book_rounded,
+                          size: 16.sp,
+                          color: isDark
+                              ? Colors.amberAccent
+                              : const Color(0xFF143427),
+                        ),
+                        SizedBox(width: 8.w),
+                        Expanded(
+                          child: Text(
+                            widget.customRangeDescription ?? section.subtitle,
+                            style: TextStyle(
+                              fontSize: 12.sp,
+                              fontWeight: FontWeight.bold,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF143427),
+                            ),
                           ),
                         ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.menu_book_rounded,
-                              size: 16.sp,
-                              color: isDark ? Colors.amberAccent : const Color(0xFF143427),
-                            ),
-                            SizedBox(width: 8.w),
-                            Expanded(
-                              child: Text(
-                                widget.customRangeDescription ?? section.subtitle,
-                                style: TextStyle(
-                                  fontSize: 12.sp,
-                                  fontWeight: FontWeight.bold,
-                                  color: isDark ? Colors.white : const Color(0xFF143427),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      // قائمة آيات الجزء أو الحزب
-                      Expanded(child: _buildVersesList(section, isDark)),
-                    ],
+                      ],
+                    ),
                   ),
 
-                  // الشريط الجانبي للتمرير التلقائي
-                  QuranAutoScrollSidebar(
-                    scrollController: _scrollController,
-                    onPlayStateChanged: (_) {},
-                  ),
+                  // قائمة آيات الجزء أو الحزب
+                  Expanded(child: _buildVersesList(section, isDark)),
                 ],
               ),
             ),
-            floatingActionButton: _buildAudioFloatingButton(
-              context,
-              section,
-              isDark,
+            bottomNavigationBar: SafeArea(
+              top: false,
+              minimum: EdgeInsets.fromLTRB(12.w, 4, 12.w, 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  QuranAutoScrollSidebar(
+                    scrollController: _scrollController,
+                    floating: false,
+                  ),
+                  const SizedBox(height: 6),
+                  _buildAudioFloatingButton(context, section, isDark),
+                ],
+              ),
             ),
-            floatingActionButtonLocation:
-                FloatingActionButtonLocation.centerFloat,
           );
         }
 
@@ -269,7 +281,10 @@ class _QuranSectionViewBodyState extends State<_QuranSectionViewBody> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             IconButton(
-              icon: const Icon(Icons.arrow_back_ios_new_rounded),
+              icon: const Icon(
+                Icons.arrow_back_ios_new_rounded,
+                textDirection: TextDirection.ltr,
+              ),
               onPressed: () {
                 context.read<AudioCubit>().stop();
                 Navigator.pop(context);
@@ -339,9 +354,8 @@ class _QuranSectionViewBodyState extends State<_QuranSectionViewBody> {
             IconButton(
               icon: Icon(
                 Icons.arrow_back_ios_new_rounded,
-                color: isDark
-                    ? const Color(0xFFF7ECE1)
-                    : const Color(0xFF38291B),
+                textDirection: TextDirection.ltr,
+                color: isDark ? Colors.white : const Color(0xFF38291D),
                 size: 20.sp,
               ),
               onPressed: () {
@@ -713,7 +727,7 @@ class _QuranSectionViewBodyState extends State<_QuranSectionViewBody> {
           controller: _scrollController,
           physics: const BouncingScrollPhysics(),
           padding: EdgeInsets.only(
-            bottom: 90.h,
+            bottom: 12.h,
             top: 8.h,
             left: 12.w,
             right: 12.w,
@@ -732,7 +746,7 @@ class _QuranSectionViewBodyState extends State<_QuranSectionViewBody> {
                 return Container(
                   margin: EdgeInsets.only(bottom: 18.h),
                   padding: EdgeInsets.symmetric(
-                    horizontal: 16.w,
+                    horizontal: 12.w.clamp(8.0, 18.0),
                     vertical: 14.h,
                   ),
                   decoration: BoxDecoration(
@@ -779,6 +793,11 @@ class _QuranSectionViewBodyState extends State<_QuranSectionViewBody> {
                           ),
                         ),
                       ],
+                      if (identical(sVerses.first, firstVerse))
+                        _buildWirdBadge(
+                          'بداية الورد (آية ${sVerses.first.id})',
+                          Icons.bookmark_added_rounded,
+                        ),
                       SizedBox(height: 6.h),
                       Directionality(
                         textDirection: TextDirection.rtl,
@@ -789,12 +808,12 @@ class _QuranSectionViewBodyState extends State<_QuranSectionViewBody> {
                                 () {
                                   final bool isFirstAyahOfSection =
                                       (firstVerse != null &&
-                                          verse.surahId == firstVerse.surahId &&
-                                          verse.id == firstVerse.id);
+                                      verse.surahId == firstVerse.surahId &&
+                                      verse.id == firstVerse.id);
                                   final bool isLastAyahOfSection =
                                       (lastVerse != null &&
-                                          verse.surahId == lastVerse.surahId &&
-                                          verse.id == lastVerse.id);
+                                      verse.surahId == lastVerse.surahId &&
+                                      verse.id == lastVerse.id);
 
                                   final isPlayingThis =
                                       (audioState is AudioPlayingAyah &&
@@ -805,163 +824,49 @@ class _QuranSectionViewBodyState extends State<_QuranSectionViewBody> {
                                               verse.id &&
                                           audioCubit.isPlaying);
 
-                                  return TextSpan(
-                                    children: [
-                                      if (isFirstAyahOfSection)
-                                        WidgetSpan(
-                                          alignment: PlaceholderAlignment.middle,
-                                          child: Container(
-                                            margin: EdgeInsets.only(
-                                              left: 6.w,
-                                              right: 3.w,
-                                              bottom: 2.h,
-                                            ),
-                                            padding: EdgeInsets.symmetric(
-                                              horizontal: 8.w,
-                                              vertical: 3.h,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFF143427),
-                                              borderRadius:
-                                                  BorderRadius.circular(8.r),
-                                              boxShadow: [
-                                                BoxShadow(
-                                                  color: const Color(0xFF143427)
-                                                      .withValues(alpha: 0.25),
-                                                  blurRadius: 4,
-                                                  offset: const Offset(0, 2),
-                                                ),
-                                              ],
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  Icons.bookmark_added_rounded,
-                                                  size: 13.sp,
-                                                  color: Colors.amberAccent,
-                                                ),
-                                                SizedBox(width: 4.w),
-                                                Text(
-                                                  'بداية الورد (آية ${verse.id})',
-                                                  style: TextStyle(
-                                                    fontSize: 11.sp,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: Colors.white,
-                                                    fontFamily: 'Amiri',
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      TextSpan(
-                                        text:
-                                            '${_cleanVerseText(sId, verse.id, verse.text)} ',
-                                        style: TextStyle(
-                                          fontFamily: 'Amiri',
-                                          fontSize: kSectionFontSize.sp,
-                                          height: 2.15,
-                                          fontWeight: FontWeight.bold,
-                                          color: isPlayingThis
-                                              ? const Color(0xFF143427)
-                                              : (isFirstAyahOfSection ||
-                                                      isLastAyahOfSection)
-                                                  ? (isDark
-                                                      ? const Color(0xFF81C784)
-                                                      : const Color(0xFF143427))
-                                                  : (isDark
-                                                      ? Colors.white
-                                                      : const Color(0xFF1E1711)),
-                                          backgroundColor: isPlayingThis
-                                              ? const Color(
-                                                  0xFF143427,
-                                                ).withValues(alpha: 0.18)
-                                              : (isFirstAyahOfSection ||
-                                                      isLastAyahOfSection)
-                                                  ? const Color(0xFF143427)
-                                                      .withValues(alpha: 0.12)
-                                                  : Colors.transparent,
-                                        ),
-                                        recognizer: TapGestureRecognizer()
-                                          ..onTap = () => _showAyahOptions(
-                                            context,
-                                            verse,
-                                            surahName,
-                                            sId,
-                                            totalVerses,
-                                          ),
-                                      ),
-                                      WidgetSpan(
-                                        alignment: PlaceholderAlignment.middle,
-                                        child: GestureDetector(
-                                          onTap: () => _showAyahOptions(
-                                            context,
-                                            verse,
-                                            surahName,
-                                            sId,
-                                            totalVerses,
-                                          ),
-                                          child: AyahMedallion(
-                                            ayahNumber: verse.id,
-                                            fontSize: kSectionFontSize,
-                                            isDark: isDark,
-                                            isPlaying: isPlayingThis ||
-                                                isFirstAyahOfSection ||
-                                                isLastAyahOfSection,
-                                          ),
-                                        ),
-                                      ),
-                                      if (isLastAyahOfSection)
-                                        WidgetSpan(
-                                          alignment: PlaceholderAlignment.middle,
-                                          child: Container(
-                                            margin: EdgeInsets.only(
-                                              right: 6.w,
-                                              left: 3.w,
-                                              bottom: 2.h,
-                                            ),
-                                            padding: EdgeInsets.symmetric(
-                                              horizontal: 8.w,
-                                              vertical: 3.h,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFF143427),
-                                              borderRadius:
-                                                  BorderRadius.circular(8.r),
-                                              boxShadow: [
-                                                BoxShadow(
-                                                  color: const Color(0xFF143427)
-                                                      .withValues(alpha: 0.25),
-                                                  blurRadius: 4,
-                                                  offset: const Offset(0, 2),
-                                                ),
-                                              ],
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  Icons.flag_rounded,
-                                                  size: 13.sp,
-                                                  color: Colors.amberAccent,
-                                                ),
-                                                SizedBox(width: 4.w),
-                                                Text(
-                                                  'نهاية الورد (آية ${verse.id})',
-                                                  style: TextStyle(
-                                                    fontSize: 11.sp,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: Colors.white,
-                                                    fontFamily: 'Amiri',
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      const TextSpan(text: ' '),
-                                    ],
+                                  final isHighlighted =
+                                      isFirstAyahOfSection ||
+                                      isLastAyahOfSection;
+                                  final fontSize = kSectionFontSize.sp.clamp(
+                                    20.0,
+                                    32.0,
+                                  );
+                                  final style = TextStyle(
+                                    fontFamily: 'Amiri',
+                                    fontSize: fontSize,
+                                    height: 2.15,
+                                    fontWeight: FontWeight.bold,
+                                    color: isPlayingThis || isHighlighted
+                                        ? (isDark
+                                              ? const Color(0xFF81C784)
+                                              : const Color(0xFF143427))
+                                        : (isDark
+                                              ? Colors.white
+                                              : const Color(0xFF1E1711)),
+                                    backgroundColor:
+                                        isPlayingThis || isHighlighted
+                                        ? const Color(0xFF143427).withValues(
+                                            alpha: isPlayingThis ? 0.18 : 0.12,
+                                          )
+                                        : null,
+                                  );
+                                  return buildNumberedAyahSpan(
+                                    text: _cleanVerseText(
+                                      sId,
+                                      verse.id,
+                                      verse.text,
+                                    ),
+                                    style: style,
+                                    ayahNumber: verse.id,
+                                    isDark: isDark,
+                                    isPlaying: isPlayingThis || isHighlighted,
+                                    onTap: () => _showAyahOptions(
+                                      context,
+                                      verse,
+                                      surahName,
+                                      sId,
+                                      totalVerses,
+                                    ),
                                   );
                                 }(),
                               ],
@@ -971,6 +876,11 @@ class _QuranSectionViewBodyState extends State<_QuranSectionViewBody> {
                         ),
                       ),
 
+                      if (identical(sVerses.last, lastVerse))
+                        _buildWirdBadge(
+                          'نهاية الورد (آية ${sVerses.last.id})',
+                          Icons.flag_rounded,
+                        ),
                       SizedBox(height: 12.h),
                       MushafBottomCartouche(
                         text:
@@ -985,6 +895,17 @@ class _QuranSectionViewBodyState extends State<_QuranSectionViewBody> {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildWirdBadge(String label, IconData icon) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Chip(
+        backgroundColor: const Color(0xFF143427),
+        avatar: Icon(icon, size: 16, color: Colors.amberAccent),
+        label: Text(label, style: const TextStyle(color: Colors.white)),
+      ),
     );
   }
 
@@ -1087,13 +1008,17 @@ class _QuranSectionViewBodyState extends State<_QuranSectionViewBody> {
                 children: [
                   Icon(icon, color: Colors.white, size: 22.sp),
                   SizedBox(width: 8.w),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontFamily: 'Amiri',
-                      fontSize: 16.sp,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Amiri',
+                        fontSize: 16.sp,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ],
