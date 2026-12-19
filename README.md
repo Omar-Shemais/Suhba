@@ -6,7 +6,7 @@
 
 [![Flutter Version](https://img.shields.io/badge/Flutter-3.9.2+-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart Version](https://img.shields.io/badge/Dart-3.0+-0175C2?logo=dart&logoColor=white)](https://dart.dev)
-[![App Version](https://img.shields.io/badge/Version-1.0.4%2B11-143427)](pubspec.yaml)
+[![App Version](https://img.shields.io/badge/Version-1.0.6%2B13-143427)](pubspec.yaml)
 [![License](https://img.shields.io/badge/License-Proprietary-C5A45D)](#)
 [![Tests](https://img.shields.io/badge/Tests-56%20Passed-success)](test/)
 
@@ -254,3 +254,5 @@ flutter build appbundle --release
 - **مصطفى إسماعيل** — تسجيل أذان مقدَّم من المستخدم.
 
 أصوات إشعارات iOS مقتطفات WAV مدتها 28 ثانية مع تلاشي الصوت عند النهاية.
+
+مصدر بيانات المصحف المحلي: [AlQuran Cloud — quran-uthmani](https://api.alquran.cloud/v1/quran/quran-uthmani). يحفظ الملف `assets/data/quran_uthmani.json` نص الآيات وأرقام الصفحات والأجزاء والأحزاب من المصدر نفسه، مع حذف حقول الاستجابة غير المستخدمة.

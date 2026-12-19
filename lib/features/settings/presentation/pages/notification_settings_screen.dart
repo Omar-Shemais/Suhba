@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:islamic_app/core/constants/assets.dart';
 import 'package:islamic_app/core/services/adhan_voice.dart';
 import 'package:islamic_app/core/services/azan_notification_service.dart';
@@ -27,12 +28,27 @@ class _NotificationSettingsScreenState
   bool _savingAdhanVoice = false;
   bool _needsExactAlarmPermission = false;
 
+  bool _notificationsDisabled = false;
+  bool _adhanSoundDisabled = false;
+  late final AppLifecycleListener _notificationLifecycle;
+
+  Future<void> _refreshNotificationPermissions() async {
+    final voice = _adhanVoice;
+    final exact = await AzanNotificationService.needsExactAlarmPermission();
+    final notifications = await AzanNotificationService.notificationsDisabled();
+    final sound = await AzanNotificationService.adhanSoundDisabled(voice);
+    if (!mounted || voice != _adhanVoice) return;
+    setState(() {
+      _needsExactAlarmPermission = exact;
+      _notificationsDisabled = notifications;
+      _adhanSoundDisabled = sound;
+    });
+  }
+
   Future<void> _allowExactAlarms() async {
     await AzanNotificationService.requestExactAlarmPermission();
-    final needsPermission = await AzanNotificationService.needsExactAlarmPermission();
-    if (!mounted) return;
-    setState(() => _needsExactAlarmPermission = needsPermission);
-    await _rescheduleEnabledPrayers(!needsPermission && _masterEnabled);
+    await _refreshNotificationPermissions();
+    await _rescheduleEnabledPrayers(!_needsExactAlarmPermission && _masterEnabled);
   }
 
   Future<void> _chooseAdhanVoice() async {
@@ -51,6 +67,7 @@ class _NotificationSettingsScreenState
       await voice.select();
       if (!mounted) return;
       setState(() => _adhanVoice = voice);
+      await _refreshNotificationPermissions();
       await _rescheduleEnabledPrayers(_masterEnabled);
     } catch (_) {
       if (mounted) {
@@ -84,12 +101,18 @@ class _NotificationSettingsScreenState
   @override
   void initState() {
     super.initState();
+    _notificationLifecycle = AppLifecycleListener(onResume: _refreshNotificationPermissions);
     _loadAllSettings();
+  }
+
+  @override
+  void dispose() {
+    _notificationLifecycle.dispose();
+    super.dispose();
   }
 
   Future<void> _loadAllSettings() async {
     final voice = await AdhanVoice.selected();
-    final needsExactPermission = await AzanNotificationService.needsExactAlarmPermission();
     final master = await NotificationSettingsManager.isMasterEnabled();
     final prayersMaster =
         await NotificationSettingsManager.isPrayerMasterEnabled();
@@ -123,7 +146,6 @@ class _NotificationSettingsScreenState
     if (mounted) {
       setState(() {
         _adhanVoice = voice;
-        _needsExactAlarmPermission = needsExactPermission;
         _masterEnabled = master;
         _prayersMasterEnabled = prayersMaster;
         _fajrSpecificEnabled = fajrSpecific;
@@ -141,6 +163,7 @@ class _NotificationSettingsScreenState
 
         _isLoading = false;
       });
+      await _refreshNotificationPermissions();
     }
   }
 
@@ -211,6 +234,14 @@ class _NotificationSettingsScreenState
 
                               // بطاقة مواقيت الصلاة
                               _buildPrayersCard(isDark),
+                              if (_notificationsDisabled || _adhanSoundDisabled)
+                                TextButton.icon(
+                                  onPressed: () => Geolocator.openAppSettings(),
+                                  icon: const Icon(Icons.volume_off_outlined),
+                                  label: Text(_notificationsDisabled
+                                      ? 'فعّل إشعارات صحبة من إعدادات الجهاز'
+                                      : 'فعّل صوت الأذان من إعدادات الإشعارات'),
+                                ),
                               if (_needsExactAlarmPermission)
                                 TextButton.icon(
                                   onPressed: _allowExactAlarms,

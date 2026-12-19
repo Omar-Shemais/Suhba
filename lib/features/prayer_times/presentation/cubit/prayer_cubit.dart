@@ -66,6 +66,7 @@ class PrayerCubit extends Cubit<PrayerState> {
         a.asr == b.asr &&
         a.maghrib == b.maghrib &&
         a.isha == b.isha &&
+        a.timeZone == b.timeZone &&
         (a.prayerDate ?? a.cachedDate) == (b.prayerDate ?? b.cachedDate);
   }
 
@@ -226,7 +227,9 @@ class PrayerCubit extends Cubit<PrayerState> {
           _currentCountry = fallback['country'] as String;
           latitude = (fallback['latitude'] as num).toDouble();
           longitude = (fallback['longitude'] as num).toDouble();
-          debugPrint('📍 استخدام موقع تقريبي حسب المنطقة الزمنية: $_currentCity');
+          debugPrint(
+            '📍 استخدام موقع تقريبي حسب المنطقة الزمنية: $_currentCity',
+          );
         }
       }
 
@@ -257,6 +260,8 @@ class PrayerCubit extends Cubit<PrayerState> {
         final current = _lastSuccessfulState?.prayerTimes;
         if (current == null || !_isSamePrayerModel(current, cached)) {
           _emitLoaded(cached);
+        } else {
+          _scheduleNotificationsDebounced(cached);
         }
         return;
       }
@@ -335,6 +340,10 @@ class PrayerCubit extends Cubit<PrayerState> {
         (prayerTimes) async {
           if (isClosed) return;
           debugPrint('✅ تم جلب مواقيت الصلاة بنجاح');
+          final current = _lastSuccessfulState?.prayerTimes;
+          if (current != null && _isSamePrayerModel(current, prayerTimes)) {
+            return;
+          }
           _emitLoaded(prayerTimes);
         },
       );
@@ -390,7 +399,7 @@ class PrayerCubit extends Cubit<PrayerState> {
       try {
         connected = await ConnectivityHelper().checkConnected();
       } catch (_) {}
-      var calendar = await repository.getPrayerSchedule(
+      final calendar = await repository.getPrayerSchedule(
         latitude: latitude,
         longitude: longitude,
         start: start,
@@ -398,25 +407,36 @@ class PrayerCubit extends Cubit<PrayerState> {
         allowNetwork: connected,
       );
       final modelDay = DateTime.utc(date.year, date.month, date.day);
-      // عند عدم توفر جدول محفوظ/شبكة نجهّز جدول الأيام القادمة محلياً حتى
-      // تعمل إشعارات الأذان دون إنترنت.
-      if (calendar.isEmpty && latitude != null && longitude != null) {
-        calendar = [
-          for (var i = 0; i < NotificationSettingsManager.prayerScheduleDays; i++)
-            LocalPrayerTimes.compute(
+      final byDate = {
+        if (modelDay == start) start: model,
+        for (final day in calendar)
+          if (day.prayerDate case final date?) date: day,
+      };
+      if (latitude != null && longitude != null) {
+        for (
+          var i = 0;
+          i < NotificationSettingsManager.prayerScheduleDays;
+          i++
+        ) {
+          final day = start.add(Duration(days: i));
+          byDate.putIfAbsent(
+            day,
+            () => LocalPrayerTimes.compute(
               latitude: latitude,
               longitude: longitude,
-              date: DateTime(start.year, start.month, start.day + i),
+              date: day,
               method: method,
+              timeZone: zone,
             ),
-        ];
+          );
+        }
       }
-      final dates = [
-        if (modelDay == start &&
-            !calendar.any((day) => day.prayerDate == start))
-          model,
-        ...calendar,
-      ];
+      final dates = byDate.values.toList()
+        ..sort(
+          (a, b) => (a.prayerDate ?? a.cachedDate).compareTo(
+            b.prayerDate ?? b.cachedDate,
+          ),
+        );
       if (dates.isEmpty) return;
 
       _pendingPrayerSchedule = _pendingPrayerSchedule
@@ -426,10 +446,7 @@ class PrayerCubit extends Cubit<PrayerState> {
             await notificationService.initialize();
             if (isClosed || revision != _prayerScheduleRevision) return;
 
-            await notificationService.schedulePrayerNotifications(
-              dates,
-              scope: '$latitude,$longitude,$method,${model.timeZone}',
-            );
+            await notificationService.schedulePrayerNotifications(dates);
             await AzkarNotificationService().syncWithPrayerTimes(model);
           })
           .catchError((Object error) {
@@ -509,7 +526,16 @@ class PrayerCubit extends Cubit<PrayerState> {
         hour = 0;
       }
 
-      return DateTime(now.year, now.month, now.day, hour, minute);
+      return now is tz.TZDateTime
+          ? tz.TZDateTime(
+              now.location,
+              now.year,
+              now.month,
+              now.day,
+              hour,
+              minute,
+            )
+          : DateTime(now.year, now.month, now.day, hour, minute);
     } catch (e) {
       return now;
     }
@@ -517,7 +543,8 @@ class PrayerCubit extends Cubit<PrayerState> {
 
   /// الحصول على قائمة الصلوات
   List<PrayerInfo> _getPrayerList(PrayerTimesModel model) {
-    final now = DateTime.now();
+    final location = tz.timeZoneDatabase.locations[model.timeZone];
+    final now = location == null ? DateTime.now() : tz.TZDateTime.now(location);
     final prayers = [
       PrayerInfo(
         name: 'Fajr',
@@ -525,6 +552,7 @@ class PrayerCubit extends Cubit<PrayerState> {
         time: model.fajr,
         isPassed: _isPrayerPassed(model.fajr, now),
         isNext: false,
+        timeZone: model.timeZone,
       ),
       PrayerInfo(
         name: 'Sunrise',
@@ -532,6 +560,7 @@ class PrayerCubit extends Cubit<PrayerState> {
         time: model.sunrise,
         isPassed: _isPrayerPassed(model.sunrise, now),
         isNext: false,
+        timeZone: model.timeZone,
       ),
       PrayerInfo(
         name: 'Dhuhr',
@@ -539,6 +568,7 @@ class PrayerCubit extends Cubit<PrayerState> {
         time: model.dhuhr,
         isPassed: _isPrayerPassed(model.dhuhr, now),
         isNext: false,
+        timeZone: model.timeZone,
       ),
       PrayerInfo(
         name: 'Asr',
@@ -546,6 +576,7 @@ class PrayerCubit extends Cubit<PrayerState> {
         time: model.asr,
         isPassed: _isPrayerPassed(model.asr, now),
         isNext: false,
+        timeZone: model.timeZone,
       ),
       PrayerInfo(
         name: 'Maghrib',
@@ -553,6 +584,7 @@ class PrayerCubit extends Cubit<PrayerState> {
         time: model.maghrib,
         isPassed: _isPrayerPassed(model.maghrib, now),
         isNext: false,
+        timeZone: model.timeZone,
       ),
       PrayerInfo(
         name: 'Isha',
@@ -560,6 +592,7 @@ class PrayerCubit extends Cubit<PrayerState> {
         time: model.isha,
         isPassed: _isPrayerPassed(model.isha, now),
         isNext: false,
+        timeZone: model.timeZone,
       ),
     ];
 
@@ -580,6 +613,7 @@ class PrayerCubit extends Cubit<PrayerState> {
           time: prayer.time,
           isPassed: prayer.isPassed,
           isNext: true,
+          timeZone: prayer.timeZone,
         );
       }
     }

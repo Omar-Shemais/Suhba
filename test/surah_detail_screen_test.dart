@@ -79,18 +79,6 @@ class _FakeQuranRepository implements QuranRepository {
 
   @override
   QuranSectionModel? getCachedHizbDetail(int hizbNumber) => null;
-
-  @override
-  void prefetchAdjacentAjza(int juzNumber) {}
-
-  @override
-  void prefetchAllAjzaInBackground() {}
-
-  @override
-  void prefetchAdjacentSurahs(int currentSurahId) {}
-
-  @override
-  void prefetchCommonSurahsInBackground() {}
 }
 
 class _FakeAudioRepository implements AudioRepository {

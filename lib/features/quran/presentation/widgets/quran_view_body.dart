@@ -39,11 +39,6 @@ class _QuranViewBodyState extends State<QuranViewBody> {
         _searchQuery = _searchController.text.trim();
       });
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        context.read<QuranCubit>().preloadAllAjza();
-      }
-    });
   }
 
   @override

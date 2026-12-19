@@ -63,7 +63,6 @@ class QuranCubit extends Cubit<QuranState> {
       final cached = repository.getCachedJuzDetail(juzNumber);
       if (cached != null) {
         emit(QuranSectionDetailLoaded(cached));
-        repository.prefetchAdjacentAjza(juzNumber);
         return;
       }
 
@@ -100,11 +99,6 @@ class QuranCubit extends Cubit<QuranState> {
       if (isClosed) return;
       emit(QuranError(e.toString()));
     }
-  }
-
-  void preloadAllAjza() {
-    repository.prefetchAllAjzaInBackground();
-    repository.prefetchCommonSurahsInBackground();
   }
 
   void filterByType(String type) {

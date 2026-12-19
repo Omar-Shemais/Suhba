@@ -9,7 +9,7 @@ import 'package:islamic_app/features/quran/presentation/widgets/ayah_rosette.dar
 void main() {
   final fixture =
       Platform.environment['SUHBAH_QURAN_LAYOUT_FIXTURE'] ??
-      'assets/data/quran_en.json';
+      'assets/data/quran_uthmani.json';
   final surahs = jsonDecode(File(fixture).readAsStringSync()) as List<dynamic>;
 
   setUpAll(() async {
@@ -35,13 +35,16 @@ void main() {
       var totalAyahs = 0;
       for (final (index, rawSurah) in surahs.indexed) {
         final surah = rawSurah as Map<String, dynamic>;
-        expect(surah['id'], index + 1);
-        final verses = surah['verses'] as List<dynamic>;
-        expect(verses, hasLength(surah['total_verses'] as int));
+        expect(surah['number'] ?? surah['id'], index + 1);
+        final verses = (surah['ayahs'] ?? surah['verses']) as List<dynamic>;
+        expect(
+          verses,
+          hasLength((surah['numberOfAyahs'] ?? surah['total_verses']) as int),
+        );
         totalAyahs += verses.length;
 
         for (final (verseIndex, verse) in verses.indexed) {
-          expect(verse['id'], verseIndex + 1);
+          expect(verse['numberInSurah'] ?? verse['id'], verseIndex + 1);
           expect((verse['text'] as String).trim(), isNotEmpty);
         }
 
@@ -66,7 +69,8 @@ void main() {
                               fontSize: 27,
                               height: 2.15,
                             ),
-                            ayahNumber: verse['id'] as int,
+                            ayahNumber:
+                                (verse['numberInSurah'] ?? verse['id']) as int,
                             isDark: false,
                             isPlaying: false,
                             onTap: () {},

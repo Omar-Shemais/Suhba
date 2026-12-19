@@ -40,6 +40,9 @@ class PrayerRepositoryImpl implements PrayerRepository {
 
   SharedPreferences? _prefs;
   PrayerTimesModel? _memoryCache;
+  String? _calendarScope;
+  final _calendarMemory = <String, List<PrayerTimesModel>>{};
+  final _calendarLoads = <String, Future<List<PrayerTimesModel>>>{};
 
   Future<SharedPreferences> get _getPrefs async {
     _prefs ??= await SharedPreferences.getInstance();
@@ -119,51 +122,38 @@ class PrayerRepositoryImpl implements PrayerRepository {
     final lat = latitude ?? 31.0409;
     final lng = longitude ?? 31.3785;
 
+    final scope = '$lat,$lng,$method';
+    if (_calendarScope != scope) {
+      _calendarScope = scope;
+      _calendarMemory.clear();
+    }
+
     final calendars = await Future.wait(
-      months.map((month) async {
+      months.map((month) {
         final key = 'prayer_calendar_${month.year}_${month.month}';
-        try {
-          final cached = prefs.getString(key);
-          final scope = '$lat,$lng,$method';
-          if (cached != null) {
-            final decoded = jsonDecode(cached) as Map<String, dynamic>;
-            if (decoded['scope'] == scope) {
-              return (decoded['days'] as List<dynamic>)
-                  .map(
-                    (day) =>
-                        PrayerTimesModel.fromMap(day as Map<String, dynamic>),
-                  )
-                  .toList();
+        final memory = _calendarMemory[key];
+        if (memory != null) return Future.value(memory);
+        final requestKey = '$scope|$key|$allowNetwork';
+        return _calendarLoads.putIfAbsent(requestKey, () async {
+          try {
+            final models = await _readCalendar(
+              prefs,
+              month,
+              scope,
+              key,
+              lat,
+              lng,
+              method,
+              allowNetwork,
+            );
+            if (_calendarScope == scope && models.isNotEmpty) {
+              _calendarMemory[key] = models;
             }
+            return models;
+          } finally {
+            _calendarLoads.remove(requestKey);
           }
-
-          if (!allowNetwork) return <PrayerTimesModel>[];
-
-          final response = await DioClient.getData(
-            endPoint:
-                '${ApiConstants.aladhanBase}/calendar/${month.year}/${month.month}',
-            queryParameters: {
-              'latitude': lat,
-              'longitude': lng,
-              'method': method,
-            },
-          );
-          final payload = response.data as Map<String, dynamic>;
-          final models = [
-            for (final day in payload['data'] as List<dynamic>)
-              PrayerTimesModel.fromJson({'data': day}),
-          ];
-          await prefs.setString(
-            key,
-            jsonEncode({
-              'scope': scope,
-              'days': [for (final model in models) model.toMap()],
-            }),
-          );
-          return models;
-        } catch (_) {
-          return <PrayerTimesModel>[];
-        }
+        });
       }),
     );
     return [
@@ -171,6 +161,54 @@ class PrayerRepositoryImpl implements PrayerRepository {
         if (model.prayerDate case final date?)
           if (!date.isBefore(first) && date.isBefore(end)) model,
     ]..sort((a, b) => a.prayerDate!.compareTo(b.prayerDate!));
+  }
+
+  Future<List<PrayerTimesModel>> _readCalendar(
+    SharedPreferences prefs,
+    DateTime month,
+    String scope,
+    String key,
+    double lat,
+    double lng,
+    int method,
+    bool allowNetwork,
+  ) async {
+    try {
+      final cached = prefs.getString(key);
+      if (cached != null) {
+        final decoded = jsonDecode(cached) as Map<String, dynamic>;
+        if (decoded['scope'] == scope) {
+          return (decoded['days'] as List<dynamic>)
+              .map(
+                (day) => PrayerTimesModel.fromMap(day as Map<String, dynamic>),
+              )
+              .toList();
+        }
+      }
+      if (!allowNetwork) return [];
+      final response = await DioClient.getData(
+        endPoint:
+            '${ApiConstants.aladhanBase}/calendar/${month.year}/${month.month}',
+        queryParameters: {'latitude': lat, 'longitude': lng, 'method': method},
+      );
+      final payload = response.data as Map<String, dynamic>;
+      final models = [
+        for (final day in payload['data'] as List<dynamic>)
+          PrayerTimesModel.fromJson({'data': day}),
+      ];
+      if (_calendarScope == scope) {
+        await prefs.setString(
+          key,
+          jsonEncode({
+            'scope': scope,
+            'days': [for (final model in models) model.toMap()],
+          }),
+        );
+      }
+      return models;
+    } catch (_) {
+      return [];
+    }
   }
 
   @override

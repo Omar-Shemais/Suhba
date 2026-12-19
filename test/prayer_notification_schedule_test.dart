@@ -20,7 +20,7 @@ void main() {
   });
 
   test(
-    'prayer alarms follow the device local clock displayed in the app',
+    'prayer alarms respect the timetable zone when the phone has another zone',
     () {
       addTearDown(() => tz.setLocalLocation(tz.getLocation('Africa/Cairo')));
       tz.setLocalLocation(tz.getLocation('Asia/Karachi'));
@@ -37,12 +37,20 @@ void main() {
       );
 
       expect(maghrib, isNotNull);
-      expect(maghrib!.timeZoneOffset, const Duration(hours: 5));
+      expect(maghrib!.timeZoneOffset, const Duration(hours: 2));
       expect(maghrib.hour, 16);
       expect(maghrib.minute, 59);
       expect(
-        maghrib.isAtSameMomentAs(DateTime.utc(2026, 12, 17, 11, 59)),
+        maghrib.isAtSameMomentAs(DateTime.utc(2026, 12, 17, 14, 59)),
         isTrue,
+      );
+      expect(
+        PrayerTimesModel.formatTimeRemaining(
+          timetable.maghrib,
+          now: DateTime.utc(2026, 12, 17, 6),
+          timeZone: timetable.timeZone,
+        ),
+        '08:59:00',
       );
     },
   );
@@ -215,7 +223,9 @@ void main() {
         latitude: 30,
         longitude: 31,
       );
-      final days = await load();
+      final simultaneous = await Future.wait([load(), load()]);
+      final days = simultaneous.first;
+      expect(identical(days.first, simultaneous.last.first), isTrue);
       expect(days.map((day) => day.prayerDate), [
         DateTime.utc(2026, 12, 31),
         DateTime.utc(2027),
@@ -226,6 +236,16 @@ void main() {
         (await load()).map((day) => day.fajr),
         days.map((day) => day.fajr),
       );
+      expect(paths, hasLength(2));
+
+      final offline = await PrayerRepositoryImpl().getPrayerSchedule(
+        start: DateTime.utc(2026, 12, 31),
+        days: 2,
+        allowNetwork: false,
+        latitude: 30,
+        longitude: 31,
+      );
+      expect(offline.map((day) => day.fajr), days.map((day) => day.fajr));
       expect(paths, hasLength(2));
 
       final prefs = await SharedPreferences.getInstance();
@@ -253,7 +273,10 @@ void main() {
         if (call.method == 'canScheduleExactNotifications') return true;
         if (call.method == 'pendingNotificationRequests') return <dynamic>[];
         if (call.method == 'zonedSchedule' &&
-            call.arguments['payload'] == 'prayer_time_fajr') {
+            (call.arguments['payload'] as String?)?.startsWith(
+                  'prayer_time_fajr|',
+                ) ==
+                true) {
           scheduled.add(call.arguments as Map<dynamic, dynamic>);
         }
         return null;
@@ -278,7 +301,7 @@ void main() {
             'prayerDate': date.toIso8601String(),
             'timeZone': 'Africa/Cairo',
           }),
-      ], scope: 'test');
+      ]);
 
       expect(scheduled, hasLength(2));
       expect(scheduled.map((request) => request['id']).toSet(), hasLength(2));
@@ -293,6 +316,110 @@ void main() {
         expect(platform['sound'], 'azan_mustafa_ismail');
         expect(platform['channelId'], 'prayer_times_azan_mustafa_ismail');
       }
+    },
+  );
+
+  test(
+    'retries rejected alarms and restores missing alarms for an unchanged calendar',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'notif_prayers_master_enabled': false,
+      });
+      AndroidFlutterLocalNotificationsPlugin.registerWith();
+      const channel = MethodChannel(
+        'dexterous.com/flutter/local_notifications',
+      );
+      final scheduled = <int, Map<String, Object?>>{};
+      var fail = true;
+      var permitted = true;
+      var calls = 0;
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'canScheduleExactNotifications' ||
+            call.method == 'areNotificationsEnabled') {
+          return permitted;
+        }
+        if (call.method == 'pendingNotificationRequests') {
+          return scheduled.values.toList();
+        }
+        if (call.method == 'cancel') scheduled.remove(call.arguments['id']);
+        if (call.method == 'zonedSchedule' &&
+            (call.arguments['payload'] as String?)?.startsWith(
+                  'prayer_time_fajr|',
+                ) ==
+                true) {
+          calls++;
+          if (fail) throw PlatformException(code: 'exact_alarm_failure');
+          final id = call.arguments['id'] as int;
+          scheduled[id] = {'id': id, 'payload': call.arguments['payload']};
+        }
+        return null;
+      });
+      addTearDown(
+        () => binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+
+      final tomorrow = DateTime.now().add(const Duration(days: 2));
+      final dates = [
+        PrayerTimesModel.fromMap({
+          'fajr': '05:12 AM',
+          'prayerDate': tomorrow.toIso8601String(),
+          'timeZone': 'Africa/Cairo',
+        }),
+      ];
+      final service = AzanNotificationService();
+
+      await service.schedulePrayerNotifications(dates);
+      expect(calls, 1);
+      expect(scheduled, isEmpty);
+      fail = false;
+      await service.schedulePrayerNotifications(dates);
+      expect(calls, 2);
+      expect(scheduled, hasLength(1));
+
+      await service.schedulePrayerNotifications(dates);
+      expect(calls, 2);
+      scheduled.clear();
+      await service.schedulePrayerNotifications(dates);
+      expect(calls, 3);
+      expect(scheduled, hasLength(1));
+
+      final updatedDates = [
+        ...dates,
+        PrayerTimesModel.fromMap({
+          'fajr': '05:13 AM',
+          'prayerDate': tomorrow.add(const Duration(days: 1)).toIso8601String(),
+          'timeZone': 'Africa/Cairo',
+        }),
+      ];
+      await service.schedulePrayerNotifications(updatedDates);
+      expect(calls, 4);
+      expect(scheduled, hasLength(2));
+
+      await service.schedulePrayerNotifications(updatedDates);
+      expect(calls, 4);
+
+      permitted = false;
+      await service.schedulePrayerNotifications(updatedDates);
+      expect(calls, 4);
+      permitted = true;
+      await service.schedulePrayerNotifications(updatedDates);
+      expect(calls, 6);
+
+      await AdhanVoice.mustafaIsmail.select();
+      await service.schedulePrayerNotifications(updatedDates);
+      expect(calls, 8);
+      expect(
+        scheduled.values.every(
+          (request) =>
+              (request['payload'] as String).endsWith('|azan_mustafa_ismail'),
+        ),
+        isTrue,
+      );
     },
   );
 }

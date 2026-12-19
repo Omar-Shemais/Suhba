@@ -12,7 +12,6 @@ import '../utils/cache_helper.dart';
 import '../utils/service_locator.dart';
 import '../constants/storage_constants.dart';
 import '../network/supabase_client.dart';
-import '../../features/azkar/data/repositories/azkar_repo.dart';
 import '../../features/azkar/services/azkar_notification_service.dart';
 import '../../features/community/community_injector.dart';
 import '../../features/notification/data/services/notifications_feed_service.dart';
@@ -142,8 +141,6 @@ class AppInitializer {
       () => AzanNotificationService().initialize(),
       400,
     );
-
-    await _runSafely('azkar preload', () => AzkarRepo.preloadAllAzkar(), 500);
 
     await _runSafely(
       'azkar notifications',

@@ -122,6 +122,7 @@ class MainHomeViewBody extends StatelessWidget {
                             timeRemaining:
                                 PrayerTimesModel.formatTimeRemaining(
                                   nextPrayer.time,
+                                  timeZone: nextPrayer.timeZone,
                                 ),
                             prayers: prayers,
                             liveCountdown: true,

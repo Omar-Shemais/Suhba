@@ -1,3 +1,4 @@
+import 'package:timezone/timezone.dart' as tz;
 import 'package:intl/intl.dart';
 
 class PrayerTimesModel {
@@ -209,9 +210,17 @@ class PrayerTimesModel {
   }
 
   /// حساب الوقت المتبقي لوقت صلاة معين بصيغة hh:mm:ss.
-  static String formatTimeRemaining(String prayerTime, {DateTime? now}) {
+  static String formatTimeRemaining(
+    String prayerTime, {
+    DateTime? now,
+    String? timeZone,
+  }) {
     try {
-      final current = now ?? DateTime.now();
+      final instant = now ?? DateTime.now();
+      final location = tz.timeZoneDatabase.locations[timeZone];
+      final current = location == null
+          ? instant
+          : tz.TZDateTime.from(instant, location);
       final cleanTime = prayerTime.trim();
       final parts = cleanTime.split(' ');
       if (parts.isEmpty) return '00:00:00';
@@ -225,15 +234,19 @@ class PrayerTimesModel {
       } else if (period == 'AM' && hour == 12) {
         hour = 0;
       }
-      var target = DateTime(
-        current.year,
-        current.month,
-        current.day,
-        hour,
-        minute,
-      );
+      DateTime targetOn(int day) => location == null
+          ? DateTime(current.year, current.month, day, hour, minute)
+          : tz.TZDateTime(
+              location,
+              current.year,
+              current.month,
+              day,
+              hour,
+              minute,
+            );
+      var target = targetOn(current.day);
       if (target.isBefore(current)) {
-        target = target.add(const Duration(days: 1));
+        target = targetOn(current.day + 1);
       }
       final difference = target.difference(current);
       final hours = difference.inHours;
@@ -248,7 +261,8 @@ class PrayerTimesModel {
   }
 
   bool isValidForToday() {
-    final now = DateTime.now();
+    final location = tz.timeZoneDatabase.locations[timeZone];
+    final now = location == null ? DateTime.now() : tz.TZDateTime.now(location);
     final date = prayerDate ?? cachedDate;
     return date.year == now.year &&
         date.month == now.month &&
@@ -261,6 +275,7 @@ class PrayerInfo {
   final String nameAr;
   final String time;
   final bool isPassed;
+  final String? timeZone;
   final bool isNext;
 
   PrayerInfo({
@@ -268,6 +283,7 @@ class PrayerInfo {
     required this.nameAr,
     required this.time,
     required this.isPassed,
+    this.timeZone,
     required this.isNext,
   });
 

@@ -147,61 +147,89 @@ class AzanNotificationService {
     await _android?.requestExactAlarmsPermission();
   }
 
-  /// جدولة إشعارات الصلاة
-  Future<void> schedulePrayerNotifications(
-    List<PrayerTimesModel> dates, {
-    required String scope,
-  }) async {
+  static Future<bool> notificationsDisabled() async {
     try {
+      final android = _android;
+      if (android != null) {
+        return await android.areNotificationsEnabled() == false;
+      }
+      final ios = FlutterLocalNotificationsPlugin()
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >();
+      final permissions = await ios?.checkPermissions();
+      return permissions != null &&
+          !permissions.isEnabled &&
+          !permissions.isProvisionalEnabled;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> adhanSoundDisabled(AdhanVoice voice) async {
+    try {
+      final android = _android;
+      if (android != null) {
+        final channels = await android.getNotificationChannels();
+        return channels?.any(
+              (channel) =>
+                  channel.id == voice.androidChannel &&
+                  (!channel.playSound || channel.importance == Importance.none),
+            ) ??
+            false;
+      }
+      final ios = FlutterLocalNotificationsPlugin()
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >();
+      final permissions = await ios?.checkPermissions();
+      return permissions != null && !permissions.isSoundEnabled;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// جدولة إشعارات الصلاة
+  Future<void> schedulePrayerNotifications(List<PrayerTimesModel> dates) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      const repairKey = 'prayer_alarms_need_repair';
       if (!await NotificationSettingsManager.isMasterEnabled() ||
-          await needsExactAlarmPermission()) {
+          await needsExactAlarmPermission() ||
+          await notificationsDisabled()) {
+        await prefs.setBool(repairKey, true);
         return;
       }
       final voice = await AdhanVoice.selected();
-      final prefs = await SharedPreferences.getInstance();
       final scheduleDays = NotificationSettingsManager.prayerScheduleDays;
-      final flags =
-          await NotificationSettingsManager.schedulingPreferencesSignature();
       final relevantDates = dates.take(scheduleDays).toList();
-
-      // بصمة شاملة للنطاق والأصوات والمواقيت والإعدادات: إذا لم يتغير شيء
-      // نتجاوز إعادة الجدولة بالكامل بدلاً من 150 نداء منصة في كل فتح.
-      final signature = StringBuffer()
-        ..write(scope)
-        ..write('|')
-        ..write(voice.resource)
-        ..write('|')
-        ..write(tz.local.name)
-        ..write('|')
-        ..write(flags);
-      for (final model in relevantDates) {
-        signature
-          ..write('|')
-          ..write((model.prayerDate ?? model.cachedDate).toIso8601String())
-          ..write(',')
-          ..write(model.fajr)
-          ..write(',')
-          ..write(model.dhuhr)
-          ..write(',')
-          ..write(model.asr)
-          ..write(',')
-          ..write(model.maghrib)
-          ..write(',')
-          ..write(model.isha);
+      // The native plugin rewrites its entire alarm cache for each mutation.
+      // Compare the saved payloads (including date and sound) before modifying it.
+      List<PendingNotificationRequest> pending = [];
+      try {
+        pending = await _notifications.pendingNotificationRequests();
+      } catch (_) {
+        // If the platform cache cannot be read, attempt registration again.
       }
-      const signatureKey = 'scheduled_prayer_signature_v1';
-      const scopeKey = 'scheduled_prayer_scope_v3';
-      final scheduleScope = '$scope,${voice.resource},${tz.local.name}';
-      if (prefs.getString(scopeKey) == scheduleScope &&
-          prefs.getString(signatureKey) == signature.toString()) {
-        return;
-      }
-      if (prefs.getString(scopeKey) != scheduleScope) {
-        for (final prayer in NotificationSettingsManager.prayerIds.keys) {
-          await NotificationSettingsManager.cancelPrayerNotifications(prayer);
-        }
-        await prefs.setString(scopeKey, scheduleScope);
-      }
+      final forceRepair = prefs.getBool(repairKey) ?? false;
+      final existing = {
+        for (final request in pending)
+          if (request.payload?.startsWith('prayer_time_') == true)
+            request.id: request.payload!,
+      };
+      final expected = <int>{};
+      final changes =
+          <
+            ({
+              int id,
+              String prayer,
+              String titleAr,
+              String titleEn,
+              String emoji,
+              tz.TZDateTime time,
+              String payload,
+            })
+          >[];
 
       debugPrint('🔔 بدء جدولة الإشعارات...');
 
@@ -213,65 +241,85 @@ class AzanNotificationService {
         'isha': {'name_ar': 'العشاء', 'name_en': 'Isha', 'emoji': '🌙'},
       };
 
-      int scheduledCount = 0;
-
-      for (var entry in prayers.entries) {
+      final now = DateTime.now();
+      for (final entry in prayers.entries) {
         final prayerKey = entry.key;
         if (!await NotificationSettingsManager.shouldSchedulePrayer(
           prayerKey,
         )) {
-          await NotificationSettingsManager.cancelPrayerNotifications(
-            prayerKey,
-          );
           continue;
         }
 
-        final id = NotificationSettingsManager.prayerIds[prayerKey]!;
-        // Remove the two notification IDs written before calendar scheduling.
-        await _notifications.cancel(id);
-        await _notifications.cancel(id + 10);
-
+        final prayerId = NotificationSettingsManager.prayerIds[prayerKey]!;
         for (final model in relevantDates) {
+          final time = upcomingPrayerInstant(model, prayerKey, now: now);
+          if (time == null) continue;
           final slot = NotificationSettingsManager.prayerDaySlot(
             model.prayerDate ?? model.cachedDate,
           );
-          final notificationId =
-              NotificationSettingsManager.prayerNotificationId(id, slot);
-          final scheduledTime = upcomingPrayerInstant(
-            model,
-            prayerKey,
-            now: DateTime.now(),
+          final id = NotificationSettingsManager.prayerNotificationId(
+            prayerId,
+            slot,
           );
-          if (scheduledTime == null) {
-            await _notifications.cancel(notificationId);
-            continue;
-          }
-
-          final scheduled = await _scheduleNotification(
-            id: notificationId,
-            voice: voice,
+          expected.add(id);
+          final payload =
+              'prayer_time_$prayerKey|${time.millisecondsSinceEpoch}|${time.location.name}|${voice.resource}';
+          if (!forceRepair && existing[id] == payload) continue;
+          changes.add((
+            id: id,
+            prayer: prayerKey,
             titleAr: 'حان وقت صلاة ${entry.value['name_ar']}',
             titleEn: '${entry.value['name_en']} Prayer Time',
             emoji: entry.value['emoji']!,
-            scheduledTime: scheduledTime,
-            prayerKey: prayerKey,
-          );
-
-          if (!scheduled) continue;
-          scheduledCount++;
-          // نترك فرصة قصيرة للواجهة بين كل دفعة حتى لا يسبب تدفق نداءات
-          // المنصة تقطيعاً أثناء فتح التطبيق أو التمرير.
-          if (scheduledCount % 10 == 0) {
-            await Future<void>.delayed(const Duration(milliseconds: 12));
-          }
+            time: time,
+            payload: payload,
+          ));
         }
       }
 
-      // جدولة سنن الصيام ويوم الجمعة والختمة
-      await NotificationSettingsManager.scheduleAllSunanNotifications();
-      await prefs.setString(signatureKey, signature.toString());
+      // Cancel obsolete prayer alarms only; keep other reminder types intact.
+      for (final id in existing.keys.where((id) => !expected.contains(id))) {
+        await _notifications.cancel(id);
+        await Future<void>.delayed(const Duration(milliseconds: 16));
+      }
+      changes.sort((a, b) => a.time.compareTo(b.time));
 
-      debugPrint('✅ تم جدولة $scheduledCount إشعارات بنجاح');
+      var scheduledCount = 0;
+      for (final change in changes) {
+        // Settings may have changed while the calendar was being built.
+        if (!await NotificationSettingsManager.shouldSchedulePrayer(
+          change.prayer,
+        )) {
+          continue;
+        }
+        if (await _scheduleNotification(
+          id: change.id,
+          voice: voice,
+          titleAr: change.titleAr,
+          titleEn: change.titleEn,
+          emoji: change.emoji,
+          scheduledTime: change.time,
+          prayerKey: change.prayer,
+          payload: change.payload,
+        )) {
+          scheduledCount++;
+          if (!await NotificationSettingsManager.shouldSchedulePrayer(
+            change.prayer,
+          )) {
+            await _notifications.cancel(change.id);
+          }
+        }
+        // Give Flutter and the platform thread a frame between cache writes.
+        await Future<void>.delayed(const Duration(milliseconds: 16));
+      }
+
+      if (forceRepair && scheduledCount == changes.length) {
+        await prefs.remove(repairKey);
+      }
+      await NotificationSettingsManager.scheduleAllSunanNotifications();
+      debugPrint(
+        'Prayer alarms: $scheduledCount updated, ${expected.length - changes.length} unchanged, ${changes.length - scheduledCount} not updated.',
+      );
     } catch (e) {
       debugPrint('❌ خطأ في جدولة الإشعارات: $e');
     }
@@ -306,18 +354,20 @@ class AzanNotificationService {
     }
 
     final date = model.prayerDate ?? model.cachedDate;
-    // Schedule the wall-clock time exactly as displayed in the app, in the
-    // device's current timezone. The UI shows/compares these times in device
-    // local time, so using another timezone here would make the adhan fire at
-    // the wrong local hour (e.g. Maghrib at 10 PM for a user abroad).
-    final instant = tz.TZDateTime(
-      tz.local,
-      date.year,
-      date.month,
-      date.day,
-      hour,
-      minute,
-    );
+    final location = tz.timeZoneDatabase.locations[model.timeZone];
+    final instant = location == null
+        ? tz.TZDateTime.from(
+            DateTime(date.year, date.month, date.day, hour, minute),
+            tz.UTC,
+          )
+        : tz.TZDateTime(
+            location,
+            date.year,
+            date.month,
+            date.day,
+            hour,
+            minute,
+          );
     return instant.isAfter(now) ? instant : null;
   }
 
@@ -330,6 +380,7 @@ class AzanNotificationService {
     required String emoji,
     required tz.TZDateTime scheduledTime,
     required String prayerKey,
+    required String payload,
   }) async {
     try {
       // ✅ Android Details
@@ -392,7 +443,7 @@ class AzanNotificationService {
         details,
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
 
-        payload: 'prayer_time_$prayerKey',
+        payload: payload,
       );
       return true;
     } catch (e) {

@@ -42,9 +42,11 @@ class _HomePrayerCardState extends State<HomePrayerCard> {
       if (_remaining.value != widget.timeRemaining) {
         _remaining.value = widget.timeRemaining;
       }
-    } else if (oldWidget.nextPrayer.time != widget.nextPrayer.time) {
+    } else if (oldWidget.nextPrayer.time != widget.nextPrayer.time ||
+        oldWidget.nextPrayer.timeZone != widget.nextPrayer.timeZone) {
       _remaining.value = PrayerTimesModel.formatTimeRemaining(
         widget.nextPrayer.time,
+        timeZone: widget.nextPrayer.timeZone,
       );
     }
     if (oldWidget.liveCountdown != widget.liveCountdown) {
@@ -60,6 +62,7 @@ class _HomePrayerCardState extends State<HomePrayerCard> {
       if (!mounted) return;
       final next = PrayerTimesModel.formatTimeRemaining(
         widget.nextPrayer.time,
+        timeZone: widget.nextPrayer.timeZone,
       );
       if (next != _remaining.value) {
         _remaining.value = next;
@@ -206,9 +209,7 @@ class _HomePrayerCardState extends State<HomePrayerCard> {
 
           // خط فاصل ناعم
           Divider(
-            color: isDark
-                ? const Color(0xFF383E46)
-                : const Color(0xFFEFE6D8),
+            color: isDark ? const Color(0xFF383E46) : const Color(0xFFEFE6D8),
             height: 1,
             thickness: 1,
           ),
@@ -222,7 +223,9 @@ class _HomePrayerCardState extends State<HomePrayerCard> {
               final isNext = prayer.isNext;
               final isPassed = prayer.isPassed;
 
-              final activeColor = isDark ? const Color(0xFF2E7D5E) : const Color(0xFF143427);
+              final activeColor = isDark
+                  ? const Color(0xFF2E7D5E)
+                  : const Color(0xFF143427);
               final passedColor = isDark
                   ? const Color(0xFF7A6B5F)
                   : const Color(0xFFA6998C);
@@ -233,8 +236,8 @@ class _HomePrayerCardState extends State<HomePrayerCard> {
               final itemColor = isNext
                   ? activeColor
                   : isPassed
-                      ? passedColor
-                      : normalColor;
+                  ? passedColor
+                  : normalColor;
 
               return Expanded(
                 child: Container(
@@ -242,8 +245,8 @@ class _HomePrayerCardState extends State<HomePrayerCard> {
                   decoration: BoxDecoration(
                     color: isNext
                         ? (isDark
-                            ? activeColor.withValues(alpha: 0.14)
-                            : const Color(0xFFF3E9DA))
+                              ? activeColor.withValues(alpha: 0.14)
+                              : const Color(0xFFF3E9DA))
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(12.r),
                   ),
@@ -266,8 +269,9 @@ class _HomePrayerCardState extends State<HomePrayerCard> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12.sp,
-                          fontWeight:
-                              isNext ? FontWeight.bold : FontWeight.w600,
+                          fontWeight: isNext
+                              ? FontWeight.bold
+                              : FontWeight.w600,
                           color: itemColor,
                         ),
                       ),
@@ -280,8 +284,9 @@ class _HomePrayerCardState extends State<HomePrayerCard> {
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 12.sp,
-                          fontWeight:
-                              isNext ? FontWeight.bold : FontWeight.w600,
+                          fontWeight: isNext
+                              ? FontWeight.bold
+                              : FontWeight.w600,
                           color: itemColor,
                         ),
                       ),
